@@ -223,6 +223,7 @@ create policy audit_insert on audit_logs for insert to authenticated with check 
 
 -- ---------- Public partnership profile (/p/<username>) ----------
 -- Exposes ONLY safe fields: name, bio, links, photo, program names + links. Never earnings.
+-- Supabase advisor flags anon SECURITY DEFINER here: intentional, this powers the public page.
 create or replace function public_profile(uname text)
 returns jsonb
 language sql
@@ -249,5 +250,5 @@ revoke all on function public_profile(text) from public;
 grant execute on function public_profile(text) to anon, authenticated;
 
 -- ---------- Keep-alive (cron pings this so the free project doesn't pause) ----------
-create or replace function keepalive() returns timestamptz language sql stable as $$ select now() $$;
+create or replace function keepalive() returns timestamptz language sql stable set search_path = '' as $$ select now() $$;
 grant execute on function keepalive() to anon, authenticated;

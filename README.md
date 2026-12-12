@@ -9,6 +9,8 @@
 <a href="#free-tier-first"><img src="https://img.shields.io/badge/cost-%240_free_tier-00A8CC.svg" alt="$0"></a>
 </p>
 
+<p align="center"><b>Live:</b> <a href="https://kai-council-mesh.kaimesh.workers.dev">kai-council-mesh.kaimesh.workers.dev</a></p>
+
 <p align="center">
 <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Kai8karma/KAI"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="32"></a>
 <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FKai8karma%2FKAI&env=NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY&envDescription=Leave%20blank%20%2B%20set%20ALLOW_DEMO_MODE%3Dtrue%20for%20a%20throwaway%20demo&project-name=kai-council-mesh"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a>
