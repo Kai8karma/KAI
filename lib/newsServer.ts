@@ -36,19 +36,12 @@ export async function refreshNews(db: Db, digests = 5) {
   const existing = await db.list("news_items");
   const have = new Set(existing.map((i) => canonicalUrl(i.url)));
   const cutoff = Date.now() - KEEP_DAYS * 86_400_000;
-  const added: NewsItem[] = [];
-  for (const p of fetched) {
-    if (have.has(canonicalUrl(p.url))) continue;
-    if (p.published_at && Date.parse(p.published_at) < cutoff) continue;
-    added.push(await db.insert("news_items", { ...p, url: canonicalUrl(p.url), topics: classifyTopics(p), digest: null }));
-  }
-  let pruned = 0;
-  for (const old of existing) {
-    if (old.published_at && Date.parse(old.published_at) < cutoff) {
-      await db.remove("news_items", old.id);
-      pruned++;
-    }
-  }
+  const fresh = fetched.filter((p) => !have.has(canonicalUrl(p.url)) && !(p.published_at && Date.parse(p.published_at) < cutoff));
+  // One batched insert: Workers allow 50 subrequests per request.
+  const added: NewsItem[] = await db.insertMany("news_items", fresh.map((p) => ({ ...p, url: canonicalUrl(p.url), topics: classifyTopics(p), digest: null })));
+  const old = existing.filter((o) => o.published_at && Date.parse(o.published_at) < cutoff).slice(0, 10);
+  for (const o of old) await db.remove("news_items", o.id);
+  const pruned = old.length;
   const digested: string[] = [];
   const digestErrors: string[] = [];
   if (process.env.OPENROUTER_API_KEY) {

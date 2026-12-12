@@ -17,6 +17,8 @@ export interface Db {
   list<T extends TableName>(table: T, where?: Where<T>): Promise<Tables[T][]>;
   get<T extends TableName>(table: T, id: string): Promise<Tables[T] | null>;
   insert<T extends TableName>(table: T, row: Insert<T>): Promise<Tables[T]>;
+  /** One round trip for many rows (Cloudflare Workers allow 50 subrequests per request). */
+  insertMany<T extends TableName>(table: T, rows: Insert<T>[]): Promise<Tables[T][]>;
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<Tables[T]>;
   remove<T extends TableName>(table: T, id: string): Promise<void>;
 }
@@ -59,6 +61,13 @@ export class SupabaseDb implements Db {
     const { data, error } = await this.sb.from(table).insert(row).select("*").single();
     if (error || !data) throw new DbError(`insert ${table} failed`);
     return data as Tables[T];
+  }
+
+  async insertMany<T extends TableName>(table: T, rows: Insert<T>[]): Promise<Tables[T][]> {
+    if (!rows.length) return [];
+    const { data, error } = await this.sb.from(table).insert(rows).select("*");
+    if (error || !data) throw new DbError(`insert ${table} failed`);
+    return data as Tables[T][];
   }
 
   async update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<Tables[T]> {
@@ -132,6 +141,12 @@ function matches<T extends TableName>(row: Tables[T], where?: Where<T>): boolean
 
 export class FileDb implements Db {
   readonly mode = "demo" as const;
+
+  async insertMany<T extends TableName>(table: T, rows: Insert<T>[]): Promise<Tables[T][]> {
+    const out: Tables[T][] = [];
+    for (const r of rows) out.push(await this.insert(table, r));
+    return out;
+  }
 
   async list<T extends TableName>(table: T, where?: Where<T>): Promise<Tables[T][]> {
     const s = await readStore();

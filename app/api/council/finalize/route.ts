@@ -28,7 +28,7 @@ export const POST = handle(async (req: Request) => {
   });
   // Knowledge graph: the decision joins memory (topics, sources, repo, seat votes) for future recall.
   const edges = body.outcome === "final" ? buildEdges(row, cards) : [];
-  for (const e of edges) await db.insert("kg_edges", e);
+  await db.insertMany("kg_edges", edges); // batched: Workers subrequest limit
   // Meaning-based memory (Workers AI). Fails soft: keyword recall still works without it.
   const vec = body.outcome === "final" ? (await embed([decisionText(row)]))?.[0] : undefined;
   if (vec) await db.update("council_sessions", row.id, { embedding: vec });
