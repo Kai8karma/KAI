@@ -35,3 +35,12 @@ test("leaves plain prose and localhost alone", () => {
   assert.equal(r.text, s);
   assert.equal(containsSecret(s), false);
 });
+
+test("public research links survive; other URLs do not", () => {
+  const r = redactForFreeTier("https://doi.org/10.1/x https://arxiv.org/abs/1 https://en.wikipedia.org/wiki/Zero https://web.archive.org/web/1/x https://github.com/me/private https://doi.org.evil.com/x");
+  assert.ok(r.text.includes("https://doi.org/10.1/x"));
+  assert.ok(r.text.includes("https://arxiv.org/abs/1"));
+  assert.ok(r.text.includes("https://en.wikipedia.org/wiki/Zero"));
+  assert.ok(r.text.includes("https://web.archive.org/web/1/x"));
+  assert.equal(r.byKind.url, 2);
+});

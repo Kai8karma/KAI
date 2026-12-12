@@ -35,8 +35,9 @@ const RULES: ReadonlyArray<{ kind: RedactionKind; re: RegExp }> = [
     re: /\b([A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|bearer)[A-Za-z0-9_]*)(\s*[:=]\s*)(["']?)[^\s"']{6,}\3/gi,
   },
   { kind: "email", re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
-  // Every URL except obvious placeholders. Over-redacting is the safe failure.
-  { kind: "url", re: /\bhttps?:\/\/(?!(?:localhost|127\.0\.0\.1|example\.(?:com|org|net))(?:[:/]|$|\s))[^\s<>"')\]]+/gi },
+  // Every URL except placeholders and the public research hosts KAI's own tools cite (DOIs, arXiv,
+  // Wikipedia, OpenAlex, Internet Archive). Anything else — including GitHub — is redacted. Over-redacting is the safe failure.
+  { kind: "url", re: /\bhttps?:\/\/(?!(?:localhost|127\.0\.0\.1|example\.(?:com|org|net)|(?:dx\.)?doi\.org|arxiv\.org|(?:[a-z]{2,3}\.)?wikipedia\.org|openalex\.org|web\.archive\.org)(?:[:/]|$|\s))[^\s<>"')\]]+/gi },
   { kind: "card_number", re: /\b(?:\d[ -]?){12,18}\d\b/g },
   { kind: "phone", re: /\+\d{1,3}[ -]?\(?\d{2,5}\)?[ -]?\d{3,5}[ -]?\d{3,5}\b|\b\d{5}[ -]\d{5}\b/g },
 ];
