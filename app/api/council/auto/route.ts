@@ -1,5 +1,5 @@
 import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
-import { AUTO_MAX_TOKENS, AutoSchema, buildCouncilPrompt, buildSynthPrompt, MODELS, parseModelOutput, parseSynth, seatModel, SYNTH_MODEL, SYNTH_MODEL_MAX } from "@/lib/council";
+import { AUTO_MAX_TOKENS, SEAT_MAX_TOKENS, AutoSchema, buildCouncilPrompt, buildSynthPrompt, MODELS, parseModelOutput, parseSynth, seatModel, SYNTH_MODEL, SYNTH_MODEL_MAX } from "@/lib/council";
 import { fetchRepoSnapshot } from "@/lib/github";
 import { decisionText, memoryBlock, mergeRecall, relatedDecisions } from "@/lib/graph";
 import { embed } from "@/lib/embed";
@@ -50,7 +50,7 @@ export const POST = handle(async (req: Request) => {
   }
   const redaction = redactForFreeTier(buildCouncilPrompt({ question: session.question, link: session.link, goal: session.goal, masterContext: mc?.content ?? null, repo: session.repo, repoContext, memory: [memory, formatEvidence(evidence.items)].filter(Boolean).join("\n\n") || null }));
   const seats = [...new Set(body.seats)];
-  const settled = await Promise.allSettled(seats.map((s) => callOpenRouter(key, seatModel(s, tier), redaction.text, AUTO_MAX_TOKENS)));
+  const settled = await Promise.allSettled(seats.map((s) => callOpenRouter(key, seatModel(s, tier), redaction.text, SEAT_MAX_TOKENS[s] ?? AUTO_MAX_TOKENS)));
 
   let cost = 0;
   const results: Array<{ seat: string; ok: boolean; error?: string }> = [];

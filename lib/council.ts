@@ -52,6 +52,8 @@ export const TIERS = ["standard", "max"] as const;
 export const seatModel = (seat: SeatKey, tier: "standard" | "max" = "standard") => (tier === "max" ? SEAT_API_MODELS_MAX : SEAT_API_MODELS)[seat];
 /** Hard cap on output tokens per call: bounds the cost of a council. */
 export const AUTO_MAX_TOKENS = 1200;
+/** Seats whose model always reasons before answering need room for it (DeepSeek Flash: 4k out ≈ $0.002). */
+export const SEAT_MAX_TOKENS: Partial<Record<SeatKey, number>> = { deepseek: 4000 };
 
 /** Prompt for the synthesizer: draft a final answer and a stance on each card. The human still finalizes. */
 export function buildSynthPrompt(question: string, cards: Array<{ model: string; answer: string; confidence: number }>): string {
