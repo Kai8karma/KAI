@@ -15,6 +15,71 @@ export const MODELS = [
   { id: "openrouter", label: "OpenRouter Free", model: "openrouter-free", freeTier: true },
 ] as const;
 
+export type SeatKey = (typeof MODELS)[number]["id"];
+
+/**
+ * Auto mode: every seat is answered server-side through ONE OpenRouter key.
+ * IDs verified against openrouter.ai/api/v1/models on 2026-12-12. Edit here only; clients send seat ids, never model ids.
+ * Rough cost per seat call (2k in / 1k out): Sonnet, GPT Sol ≈ $0.014 · Gemini Hydrogen ≈ $0.01 · Grok ≈ $0.01 · DeepSeek Flash ≈ $0.001 · free seat $0.
+ */
+export const SEAT_API_MODELS: Record<SeatKey, string> = {
+  claude: "anthropic/claude-sonnet-5.5",
+  chatgpt: "openai/gpt-6.2-sol",
+  gemini: "google/gemini-4-hydrogen",
+  deepseek: "deepseek/deepseek-v4.1-flash",
+  grok: "x-ai/grok-4.7",
+  openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free",
+};
+export const SYNTH_MODEL = "anthropic/claude-sonnet-5.5";
+/** Hard cap on output tokens per call: bounds the cost of a council. */
+export const AUTO_MAX_TOKENS = 1200;
+
+/** Prompt for the synthesizer: draft a final answer and a stance on each card. The human still finalizes. */
+export function buildSynthPrompt(question: string, cards: Array<{ model: string; answer: string; confidence: number }>): string {
+  return [
+    "You chair a Council of AI models. Read every member's answer to the question, then reply with ONLY one JSON object, no prose, no code fence:",
+    '{"title": string (max 120 chars), "summary": string (the best combined answer), "risks": string (disagreements, weak facts), "next_steps": string, "votes": [{"card": number, "vote": "Agree" | "Partial" | "Dissent", "reason": string}]}',
+    "Give exactly one vote per card. Agree = the card matches the summary. Partial = useful but incomplete or partly wrong. Dissent = it contradicts the summary; reason is required. Keep minority views in risks; do not hide them.",
+    `## Question\n${question.trim()}`,
+    ...cards.map((c, i) => `## Card ${i + 1} — ${c.model} (confidence ${c.confidence})\n${c.answer.trim()}`),
+  ].join("\n\n");
+}
+
+const SynthSchema = z.object({
+  title: z.string().trim().min(1),
+  summary: z.string().trim().min(1),
+  risks: z.string().default(""),
+  next_steps: z.string().default(""),
+  votes: z.array(z.object({ card: z.coerce.number().int(), vote: z.enum(["Agree", "Partial", "Dissent"]), reason: z.string().default("") })).default([]),
+});
+
+/** Parse the synthesizer's JSON. Unknown cards are dropped; a Dissent without a reason becomes Partial. Null when unusable. */
+export function parseSynth(raw: string, cardIds: string[]): { final: FinalAnswer; votes: Array<{ card_id: string; vote: "Agree" | "Partial" | "Dissent"; reason: string }> } | null {
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const r = SynthSchema.safeParse(json);
+  if (!r.success) return null;
+  const seen = new Set<string>();
+  const votes = r.data.votes.flatMap((v) => {
+    const id = cardIds[v.card - 1];
+    if (!id || seen.has(id)) return [];
+    seen.add(id);
+    const reason = v.reason.trim().slice(0, 1000);
+    return [{ card_id: id, vote: v.vote === "Dissent" && !reason ? ("Partial" as const) : v.vote, reason: v.vote === "Dissent" ? reason : "" }];
+  });
+  return {
+    final: { title: r.data.title.slice(0, 200), summary: r.data.summary.slice(0, 20000), risks: r.data.risks.trim().slice(0, 5000), next_steps: r.data.next_steps.trim().slice(0, 5000), sources: extractUrls(r.data.summary + "\n" + r.data.risks).slice(0, 30) },
+    votes,
+  };
+}
+
 /**
  * API-mode allowlist (OpenRouter free models, from the master prompt, Dec 2026).
  * Free models may train on prompts → server always redacts before sending.
@@ -190,6 +255,11 @@ export const FinalizeSchema = z.discriminatedUnion("outcome", [
 export const SessionActionSchema = z.object({
   session_id: z.string().uuid(),
   action: z.enum(["save_vault", "save_brief", "publish_queue"]),
+});
+
+export const AutoSchema = z.object({
+  session_id: z.string().uuid(),
+  seats: z.array(z.enum(MODELS.map((m) => m.id) as [SeatKey, ...SeatKey[]])).min(1).max(MODELS.length),
 });
 
 export const FanoutSchema = z.object({

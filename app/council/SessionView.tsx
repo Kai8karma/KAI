@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/client";
-import { buildCouncilPrompt, MODELS } from "@/lib/council";
-import { useConfig, useVault } from "@/lib/hooks";
+import { buildCouncilPrompt, MODELS, SEAT_API_MODELS } from "@/lib/council";
+import { useConfig, useMesh, useVault } from "@/lib/hooks";
+import { orderSeats, routeAsk, type SeatId } from "@/lib/askRouter";
 import { describeRedaction, redactForFreeTier } from "@/lib/redact";
 import { routeLink } from "@/lib/router";
 import { useUi } from "@/lib/store";
@@ -12,12 +13,19 @@ import type { SessionDetail, VoteType } from "@/lib/types";
 import { CouncilCard } from "@/components/CouncilCard";
 import { DissentLog, FinalEditor, FinalView } from "@/components/FinalAnswer";
 import { Badge, Button, Card, CopyButton, ErrorNote, Field, Input, Loading, Select, Sheet, Textarea } from "@/components/ui";
+import type React from "react";
+
+const MIN_CARDS = 2;
 
 export function SessionView({ id }: { id: string }) {
   const qc = useQueryClient();
   const toast = useUi((s) => s.toast);
   const q = useQuery({ queryKey: ["council", id], queryFn: () => api<SessionDetail>(`/api/council/${id}`) });
   const vault = useVault();
+  const subs = useMesh().data?.subscriptions ?? null;
+  const cfg = useConfig();
+  const auto = Boolean(cfg.data?.fanout_enabled);
+  const [seat, setSeat] = useState<SeatId | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["council"] });
   const guard = async (p: Promise<unknown>) => {
     try {
@@ -34,6 +42,20 @@ export function SessionView({ id }: { id: string }) {
   const locked = d.session.status !== "open";
   const mc = vault.data?.items.find((i) => i.id === d.session.master_context_id) ?? null;
   const route = d.session.link ? routeLink(d.session.link) : null;
+  // Auto mode reaches every seat through OpenRouter, so no subscription is needed for a seat.
+  const ask = routeAsk({ question: d.session.question, link: d.session.link, goal: d.session.goal, subs: auto ? null : subs });
+  const order = orderSeats(ask.seats);
+  const active: SeatId = seat ?? order.find((s) => !d.cards.some((c) => c.model === modelOf(s))) ?? order[0] ?? "claude";
+  const known = new Set<string>(MODELS.map((m) => m.model));
+  const others = d.cards.filter((c) => !known.has(c.model));
+  const cardsFor = (s: SeatId) => d.cards.filter((c) => c.model === modelOf(s));
+  const cardProps = (c: CouncilCardRow) => ({
+    card: c,
+    locked,
+    onVote: (vote: VoteType, reason: string) => guard(api("/api/council/vote", { body: { card_id: c.id, vote, dissent_reason: reason } })),
+    onEdit: (patch: { answer?: string; confidence?: number; sources?: string[] }) => guard(api("/api/council/card", { body: { card_id: c.id, ...patch } })),
+    onDelete: locked ? undefined : () => guard(api("/api/council/card", { method: "DELETE", body: { card_id: c.id } })),
+  });
 
   return (
     <div className="space-y-5">
@@ -42,11 +64,11 @@ export function SessionView({ id }: { id: string }) {
           ← History
         </Link>
         <p className="font-mono text-xs text-muted">{d.session.code}</p>
-        <h1 className="whitespace-pre-wrap">{d.session.question}</h1>
+        <h1 className="whitespace-pre-wrap text-[22px] font-bold leading-snug">{d.session.question}</h1>
         <div className="mt-2 flex flex-wrap gap-2">
-          <Badge className="bg-cyan/15 text-cyan">{d.session.status.replace("_", " ")}</Badge>
-          <Badge className="bg-line text-muted">Goal: {d.session.goal}</Badge>
-          {mc && <Badge className="bg-brand/15 text-brand">Context: {mc.title}</Badge>}
+          <Badge className="border border-line text-fg">{d.session.status.replace("_", " ")}</Badge>
+          <Badge className="border border-line text-muted">Goal: {d.session.goal}</Badge>
+          {mc && <Badge className="border border-line text-muted">Context: {mc.title}</Badge>}
         </div>
         {route && (
           <p className="mt-2 break-all text-xs text-muted">
@@ -55,65 +77,217 @@ export function SessionView({ id }: { id: string }) {
         )}
       </div>
 
-      {!locked && <FanOut detail={d} masterContext={mc?.content ?? null} onDone={() => void refresh()} />}
+      <Steps detail={d} />
 
-      <section aria-label="Council cards">
-        <h2 className="mb-2 font-bold">Council Cards ({d.cards.length})</h2>
-        {d.cards.length === 0 ? (
-          <p className="text-sm text-muted">No answers yet. Copy a prompt above, paste each model’s answer back.</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {d.cards.map((c) => (
-              <CouncilCard
-                key={c.id}
-                card={c}
-                locked={locked}
-                onVote={(vote: VoteType, reason: string) => guard(api("/api/council/vote", { body: { card_id: c.id, vote, dissent_reason: reason } }))}
-                onEdit={(patch) => guard(api("/api/council/card", { body: { card_id: c.id, ...patch } }))}
-              />
-            ))}
-          </div>
-        )}
-      </section>
+      {!locked && cfg.data && <AutoPanel sessionId={d.session.id} enabled={auto} suggested={ask.seats} cards={d.cards} onDone={() => void refresh()} />}
 
-      {locked ? <FinalView detail={d} /> : <FinalEditor key={d.cards.map((c) => c.vote).join()} detail={d} onDone={() => void refresh()} />}
+      {!locked && (
+        <section aria-label="Council seats" className="space-y-2">
+          <p className="text-xs text-muted">
+            <span className="font-mono uppercase tracking-wider">Suggested:</span> {ask.seats.map((s) => labelOf(s)).join(", ")} · {ask.reason}
+          </p>
+          <SeatKeypad order={order} suggested={ask.seats} active={active} cards={d.cards} onPick={setSeat} />
+        </section>
+      )}
+
+      {!locked ? (
+        <SeatWorkspace
+          key={active}
+          seat={active}
+          detail={d}
+          masterContext={mc?.content ?? null}
+          cards={cardsFor(active)}
+          cardProps={cardProps}
+          auto={auto}
+          onDone={() => void refresh()}
+        />
+      ) : (
+        <section aria-label="Council cards" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {d.cards.map((c) => (
+            <CouncilCard key={c.id} {...cardProps(c)} />
+          ))}
+        </section>
+      )}
+
+      {!locked && others.length > 0 && (
+        <section aria-label="Other seats" className="space-y-3">
+          <h2 className="text-sm font-semibold text-muted">Other seats</h2>
+          {others.map((c) => (
+            <CouncilCard key={c.id} {...cardProps(c)} />
+          ))}
+        </section>
+      )}
+
+      {locked ? <FinalView detail={d} /> : <FinalEditor key={`${d.cards.map((c) => c.vote).join()}|${d.session.draft_final ? "draft" : ""}`} detail={d} onDone={() => void refresh()} />}
       <DissentLog detail={d} />
     </div>
   );
 }
 
-function FanOut({ detail, masterContext, onDone }: { detail: SessionDetail; masterContext: string | null; onDone: () => void }) {
-  const cfg = useConfig();
+type CouncilCardRow = SessionDetail["cards"][number];
+const modelOf = (s: SeatId) => MODELS.find((m) => m.id === s)?.model ?? s;
+const labelOf = (s: SeatId) => MODELS.find((m) => m.id === s)?.label ?? s;
+
+/** Where am I? 1 Ask → 2 Get answers → 3 Vote → 4 Finalize. */
+function Steps({ detail }: { detail: SessionDetail }) {
+  const cards = detail.cards.length;
+  const unvoted = detail.cards.filter((c) => !c.vote).length;
+  const locked = detail.session.status !== "open";
+  const current = locked ? 5 : cards < MIN_CARDS ? 2 : unvoted > 0 ? 3 : 4;
+  const steps = [
+    { n: 1, label: "Ask", hint: "Done" },
+    { n: 2, label: "Get answers", hint: cards < MIN_CARDS ? `${cards}/${MIN_CARDS} seats answered` : `${cards} answers` },
+    { n: 3, label: "Vote", hint: unvoted ? `${unvoted} card${unvoted === 1 ? "" : "s"} to vote` : "All voted" },
+    { n: 4, label: "Finalize", hint: locked ? "Done" : "Write the final answer" },
+  ];
+  return (
+    <ol className="grid grid-cols-4 overflow-hidden rounded-xl border border-line bg-card text-center" aria-label="Session steps">
+      {steps.map((s) => {
+        const done = s.n < current;
+        const now = s.n === current;
+        return (
+          <li key={s.n} aria-current={now ? "step" : undefined} className={`border-line px-1 py-2 [&:not(:first-child)]:border-l ${now ? "bg-well" : ""}`}>
+            <p className={`font-mono text-[11px] ${now ? "text-fg" : "text-muted"}`}>{done ? "✓" : s.n}</p>
+            <p className={`text-xs font-semibold ${now ? "text-fg" : done ? "text-muted" : "text-muted/70"}`}>{s.label}</p>
+            <p className="truncate text-[10px] text-muted">{now || done ? s.hint : ""}</p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const DOT: Record<string, string> = { none: "bg-line", answered: "bg-fg", Agree: "bg-agree", Partial: "bg-partial", Dissent: "bg-dissent" };
+const STATE_LABEL: Record<string, string> = { none: "no answer", answered: "needs vote", Agree: "agree", Partial: "partial", Dissent: "dissent" };
+
+/** 3×2 thumb keypad: one key per seat, status dot + word, suggested seats first. */
+function SeatKeypad({ order, suggested, active, cards, onPick }: { order: SeatId[]; suggested: SeatId[]; active: SeatId; cards: CouncilCardRow[]; onPick: (s: SeatId) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Seats">
+      {order.map((s) => {
+        const mine = cards.filter((c) => c.model === modelOf(s));
+        const last = mine[mine.length - 1];
+        const state = !last ? "none" : last.vote ?? "answered";
+        const rank = suggested.indexOf(s);
+        const on = s === active;
+        return (
+          <button
+            key={s}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-label={`${labelOf(s)}: ${STATE_LABEL[state]}${rank >= 0 ? `, suggested ${rank + 1}` : ""}`}
+            onClick={() => onPick(s)}
+            className={`min-h-[52px] min-w-0 rounded-xl border px-2.5 py-1.5 text-left transition-colors ${on ? "border-fg bg-card text-fg" : "border-line bg-well text-muted"}`}
+          >
+            <span className="flex items-center justify-between gap-1">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[state]}`} aria-hidden="true" />
+              <span className="font-mono text-[10px]">{rank >= 0 ? `#${rank + 1}` : ""}</span>
+            </span>
+            <span className="block truncate text-[13px] font-semibold">{labelOf(s)}</span>
+            <span className="block truncate text-[10px]">{STATE_LABEL[state]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The one focused seat: copy its prompt, paste its answer, vote — without leaving the screen. */
+function SeatWorkspace({
+  seat,
+  detail,
+  masterContext,
+  cards,
+  cardProps,
+  auto,
+  onDone,
+}: {
+  seat: SeatId;
+  detail: SessionDetail;
+  masterContext: string | null;
+  cards: CouncilCardRow[];
+  cardProps: (c: CouncilCardRow) => React.ComponentProps<typeof CouncilCard>;
+  auto: boolean;
+  onDone: () => void;
+}) {
   const s = detail.session;
+  const m = MODELS.find((x) => x.id === seat) ?? MODELS[0];
   const prompt = useMemo(() => buildCouncilPrompt({ question: s.question, link: s.link, goal: s.goal, masterContext }), [s.question, s.link, s.goal, masterContext]);
   const redacted = useMemo(() => redactForFreeTier(prompt), [prompt]);
-  const [paste, setPaste] = useState(false);
-  const [apiOpen, setApiOpen] = useState(false);
+  const [answer, setAnswer] = useState("");
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [other, setOther] = useState(false);
+
+  const add = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api("/api/council/submit-answer", { body: { session_id: s.id, model: m.model, answer } });
+      setAnswer("");
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <Card className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-bold">Fan out</h2>
-        <Badge className="bg-line text-muted">Manual mode</Badge>
-      </div>
-      <p className="text-sm text-muted">1 tap copies the full prompt. Paste in each app, then paste the answer back.</p>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {MODELS.map((m) => (
-          <CopyButton key={m.id} text={m.freeTier ? redacted.text : prompt} label={m.label} />
-        ))}
-      </div>
-      <p className="rounded-xl border border-partial/40 bg-partial/10 p-2 text-xs">
-        Free tiers (DeepSeek, Grok, OpenRouter) may train on prompts → copied redacted: <b>{describeRedaction(redacted)}</b>
-      </p>
-      <div className="grid grid-cols-2 gap-2">
-        <Button onClick={() => setPaste(true)}>Paste answer</Button>
-        <Button tone="ghost" disabled={!cfg.data?.fanout_enabled} onClick={() => setApiOpen(true)} title={cfg.data?.fanout_enabled ? "" : "Set OPENROUTER_API_KEY to enable"}>
-          API mode{cfg.data?.fanout_enabled ? "" : " (off)"}
-        </Button>
-      </div>
-      {paste && <PasteAnswer onClose={() => setPaste(false)} sessionId={s.id} onDone={onDone} />}
-      {apiOpen && <ApiFanout onClose={() => setApiOpen(false)} sessionId={s.id} models={cfg.data?.api_models ?? []} preview={describeRedaction(redacted)} onDone={onDone} />}
-    </Card>
+    <section className="space-y-3" aria-label={`${m.label} seat`}>
+      {cards.map((c) => (
+        <CouncilCard key={c.id} {...cardProps(c)} />
+      ))}
+      {auto && <p className="text-xs text-muted">{cards.length ? "" : `No ${m.label} answer yet. Use “Ask more seats” above, or paste one manually.`}</p>}
+      <ManualWrap auto={auto} label={m.label}>
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-bold">{cards.length ? `Add another ${m.label} answer` : `${m.label}`}</h2>
+          {m.freeTier && <Badge className="border border-partial/50 text-partial">free tier · redacted</Badge>}
+        </div>
+        <ol className="space-y-1 text-sm text-muted">
+          <li>
+            <span className="font-mono text-fg">1</span> Copy the prompt and paste it into {m.label}.
+          </li>
+          <li>
+            <span className="font-mono text-fg">2</span> Copy {m.label}’s reply and paste it below.
+          </li>
+        </ol>
+        <CopyButton className="w-full" text={m.freeTier ? redacted.text : prompt} label={`Copy prompt for ${m.label}`} />
+        {m.freeTier && (
+          <p className="font-mono text-[11px] text-muted">
+            {describeRedaction(redacted)} · free models may train on prompts
+          </p>
+        )}
+        <Textarea rows={5} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={`Paste ${m.label}’s answer`} aria-label={`${m.label} answer`} />
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            tone="ghost"
+            onClick={async () => {
+              try {
+                setAnswer(await navigator.clipboard.readText());
+              } catch {
+                setErr(new Error("Clipboard read blocked — long-press the box and Paste."));
+              }
+            }}
+          >
+            Paste from clipboard
+          </Button>
+          <Button disabled={busy || !answer.trim()} onClick={add}>
+            {busy ? "Saving…" : "Add answer"}
+          </Button>
+        </div>
+        <ErrorNote error={err} />
+        <div className="border-t border-line pt-3">
+          <Button tone="ghost" className="w-full" onClick={() => setOther(true)}>
+            Other model…
+          </Button>
+        </div>
+      </Card>
+      </ManualWrap>
+      {other && <PasteAnswer onClose={() => setOther(false)} sessionId={s.id} onDone={onDone} />}
+    </section>
   );
 }
 
@@ -182,49 +356,97 @@ function PasteAnswer({ onClose, sessionId, onDone }: { onClose: () => void; sess
   );
 }
 
-function ApiFanout({ onClose, sessionId, models, preview, onDone }: { onClose: () => void; sessionId: string; models: string[]; preview: string; onDone: () => void }) {
-  const [picked, setPicked] = useState<string[]>(models.slice(0, 2));
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<Array<{ model: string; ok: boolean; error?: string }>>([]);
+/** Auto mode keeps manual paste one tap away; without a key it is the main path. */
+function ManualWrap({ auto, label, children }: { auto: boolean; label: string; children: React.ReactNode }) {
+  if (!auto) return <>{children}</>;
   return (
-    <Sheet open onClose={onClose} title="API mode — OpenRouter free models">
-      <div className="space-y-3">
-        <p className="rounded-xl border border-partial/40 bg-partial/10 p-3 text-sm">
-          Free models may train on prompts. <b>{preview}</b> before send. The server re-runs redaction and never exposes your key.
+    <details className="group">
+      <summary className="flex min-h-tap cursor-pointer list-none items-center text-sm text-muted underline">Paste a {label} answer manually instead</summary>
+      <div className="pt-2">{children}</div>
+    </details>
+  );
+}
+
+type AutoResult = { results: Array<{ seat: string; ok: boolean; error?: string }>; synth: { ok: boolean; error?: string; votes?: number }; cost_usd: number; redaction: { count: number } };
+
+/**
+ * Auto mode: ask once → every suggested seat answers server-side → synthesizer drafts the final answer and votes.
+ * Runs by itself the first time an empty session opens. You review, change any vote, and finalize.
+ */
+function AutoPanel({ sessionId, enabled, suggested, cards, onDone }: { sessionId: string; enabled: boolean; suggested: SeatId[]; cards: CouncilCardRow[]; onDone: () => void }) {
+  const [busy, setBusy] = useState<SeatId[] | null>(null);
+  const [res, setRes] = useState<AutoResult | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const started = useRef(false);
+  const answered = new Set(cards.map((c) => c.model));
+  const missing = MODELS.filter((m) => !answered.has(m.model)).map((m) => m.id);
+
+  const run = async (seats: SeatId[]) => {
+    if (!seats.length) return;
+    setBusy(seats);
+    setErr(null);
+    try {
+      setRes(await api<AutoResult>("/api/council/auto", { body: { session_id: sessionId, seats } }));
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    const flag = `kai:auto:${sessionId}`;
+    if (!enabled || started.current || cards.length > 0 || sessionStorage.getItem(flag)) return;
+    started.current = true;
+    sessionStorage.setItem(flag, "1");
+    void run(suggested);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per session on first open
+  }, [enabled, sessionId]);
+
+  if (!enabled) {
+    return (
+      <Card className="space-y-1 border-partial/40">
+        <p className="text-sm font-semibold">Auto mode is off</p>
+        <p className="text-xs text-muted">
+          With one OpenRouter key on the server, every seat answers by itself and a draft final answer is written for you. Until then, paste answers manually below.
         </p>
-        {models.map((m) => (
-          <label key={m} className="flex min-h-tap items-center gap-3 text-sm">
-            <input type="checkbox" className="h-5 w-5" checked={picked.includes(m)} onChange={(e) => setPicked(e.target.checked ? [...picked, m] : picked.filter((x) => x !== m))} />
-            <span className="break-all font-mono text-xs">{m}</span>
-          </label>
-        ))}
-        {results.map((r) => (
-          <p key={r.model} className={`text-sm ${r.ok ? "text-agree" : "text-dissent"}`}>
-            {r.ok ? "✓" : "✕"} {r.model} {r.error ? `— ${r.error}` : ""}
-          </p>
-        ))}
-        <ErrorNote error={err} />
-        <Button
-          className="w-full"
-          disabled={busy || picked.length === 0}
-          onClick={async () => {
-            setBusy(true);
-            setErr(null);
-            try {
-              const r = await api<{ results: Array<{ model: string; ok: boolean; error?: string }> }>("/api/council/fanout", { body: { session_id: sessionId, models: picked, redaction_previewed: true } });
-              setResults(r.results);
-              onDone();
-            } catch (e) {
-              setErr(e);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? "Sending (up to 60s)…" : `Send redacted prompt to ${picked.length}`}
-        </Button>
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="space-y-2" aria-live="polite">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Auto council</p>
+        {res && <span className="tnum font-mono text-xs text-muted">${res.cost_usd.toFixed(4)}</span>}
       </div>
-    </Sheet>
+      {busy ? (
+        <p className="text-sm text-muted">
+          Asking {busy.map(labelOf).join(", ")}, then drafting the answer… (up to 2 min)
+        </p>
+      ) : res ? (
+        <ul className="space-y-0.5 text-xs">
+          {res.results.map((r) => (
+            <li key={r.seat} className={r.ok ? "text-fg" : "text-dissent"}>
+              {r.ok ? "✓" : "✕"} {labelOf(r.seat as SeatId)} <span className="font-mono text-muted">{SEAT_API_MODELS[r.seat as SeatId]}</span>
+              {r.error ? ` — ${r.error}` : ""}
+            </li>
+          ))}
+          <li className={res.synth.ok ? "text-fg" : "text-dissent"}>
+            {res.synth.ok ? `✓ Draft written, ${res.synth.votes ?? 0} votes suggested. Review below, change any vote, then Finalize.` : `✕ Draft: ${res.synth.error}`}
+          </li>
+          {res.redaction.count > 0 && <li className="text-muted">{res.redaction.count} private item(s) redacted before sending.</li>}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted">{cards.length ? `${cards.length} answer${cards.length === 1 ? "" : "s"} in.` : "Ready."} Each seat runs on its API model through OpenRouter, so no copy-paste.</p>
+      )}
+      <ErrorNote error={err} />
+      {!busy && missing.length > 0 && (
+        <Button tone="ghost" className="w-full" onClick={() => void run(cards.length ? missing.filter((m) => suggested.includes(m)).concat(missing.filter((m) => !suggested.includes(m))).slice(0, 2) : suggested)}>
+          {cards.length ? "Ask 2 more seats" : `Ask ${suggested.map(labelOf).join(", ")}`}
+        </Button>
+      )}
+    </Card>
   );
 }

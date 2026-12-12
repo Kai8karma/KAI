@@ -6,11 +6,11 @@ import { useUi } from "@/lib/store";
 type Tone = "primary" | "ghost" | "danger" | "green" | "cyan";
 
 const tones: Record<Tone, string> = {
-  primary: "bg-brand text-white hover:brightness-110",
+  primary: "bg-brand text-onbrand hover:opacity-90",
   ghost: "border border-line bg-transparent hover:bg-line/60",
-  danger: "bg-dissent text-white hover:brightness-110",
-  green: "bg-received text-black hover:brightness-110",
-  cyan: "bg-cyan text-black hover:brightness-110",
+  danger: "bg-dissent text-white hover:opacity-90",
+  green: "bg-received text-black hover:opacity-90",
+  cyan: "bg-cyan text-onbrand hover:opacity-90",
 };
 
 export function Button({ tone = "primary", className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone }) {
@@ -37,7 +37,7 @@ export function PageHeader({ title, sub, right }: { title: string; sub?: string;
   return (
     <header className="mb-4 flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="tracking-tight">{title}</h1>
+        <h1 className="text-[28px] font-bold leading-tight tracking-tight">{title}</h1>
         {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
       </div>
       {right}
@@ -45,7 +45,7 @@ export function PageHeader({ title, sub, right }: { title: string; sub?: string;
   );
 }
 
-const fieldCls = "w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-fg placeholder:text-muted/70 min-h-tap";
+const fieldCls = "w-full rounded-xl border border-line bg-well px-3 py-2.5 text-fg placeholder:text-muted/70 min-h-tap";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -95,7 +95,7 @@ export function Collapsible({ text, lines = 3 }: { text: string; lines?: number 
         {text}
       </p>
       {long && (
-        <button type="button" className="mt-1 min-h-tap text-sm font-semibold text-cyan" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button type="button" className="mt-1 min-h-tap text-sm font-semibold text-cyan underline underline-offset-2" onClick={() => setOpen(!open)} aria-expanded={open}>
           {open ? "Collapse" : "Expand"}
         </button>
       )}

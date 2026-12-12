@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/client";
-import { GOALS } from "@/lib/council";
+import { routeAsk } from "@/lib/askRouter";
+import { GOALS, MODELS } from "@/lib/council";
+import { useMesh } from "@/lib/hooks";
 import { drafts, queue } from "@/lib/offline";
 import { routeLink } from "@/lib/router";
 import { useUi } from "@/lib/store";
@@ -52,6 +54,8 @@ export function AskForm() {
 
   const validLink = /^https?:\/\/\S+$/.test(link.trim());
   const route = validLink ? routeLink(link.trim()) : null;
+  const subs = useMesh().data?.subscriptions ?? null;
+  const ask = question.trim().length > 8 ? routeAsk({ question, link: validLink ? link.trim() : null, goal, subs }) : null;
 
   const submit = async () => {
     setErr(null);
@@ -105,20 +109,33 @@ export function AskForm() {
       )}
       <fieldset>
         <legend className="mb-1 text-sm font-medium">Goal</legend>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-4 gap-1 rounded-xl border border-line bg-well p-1">
           {GOALS.map((g) => (
             <button
               key={g}
               type="button"
               aria-pressed={goal === g}
               onClick={() => setGoal(g)}
-              className={`min-h-tap rounded-xl border text-xs font-semibold ${goal === g ? "border-brand bg-brand/15 text-fg" : "border-line text-muted"}`}
+              className={`min-h-[40px] rounded-lg text-xs font-semibold ${goal === g ? "bg-card text-fg shadow-sm" : "text-muted"}`}
             >
               {g}
             </button>
           ))}
         </div>
       </fieldset>
+      {ask && (
+        <div className="rounded-xl border border-line bg-well p-3" aria-live="polite">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-muted">Suggested seats</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {ask.seats.map((s, i) => (
+              <span key={s} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-semibold">
+                <span className="font-mono text-muted">{i + 1}</span> {MODELS.find((m) => m.id === s)?.label}
+              </span>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-muted">{ask.reason} You can still use any seat.</p>
+        </div>
+      )}
       <ErrorNote error={err} />
       <Button className="w-full" onClick={submit} disabled={busy}>
         {busy ? "Creating…" : "Ask the Council"}

@@ -6,7 +6,7 @@ import { readCache } from "@/lib/offline";
 import { usePrefs, useUi } from "@/lib/store";
 import { KaiLogo } from "./Logo";
 
-const P = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
 export const TABS = [
   { href: "/council", label: "Council", icon: <><circle cx="12" cy="5" r="2" {...P} /><circle cx="5" cy="17" r="2" {...P} /><circle cx="19" cy="17" r="2" {...P} /><path d="M12 7v4m0 0-5.5 4.5M12 11l5.5 4.5" {...P} /></> },
@@ -37,7 +37,7 @@ export function BottomNav() {
               key={t.href}
               href={t.href}
               aria-current={active(t.href) ? "page" : undefined}
-              className={`flex min-h-tap items-center gap-3 rounded-xl border-l-2 px-3 text-sm font-medium ${active(t.href) ? "border-brand bg-brand/10 text-fg" : "border-transparent text-muted hover:bg-line/60"}`}
+              className={`flex min-h-tap items-center gap-3 rounded-xl px-3 text-sm font-medium ${active(t.href) ? "bg-card text-fg" : "text-muted hover:bg-line/60"}`}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 {t.icon}
@@ -66,8 +66,8 @@ export function BottomNav() {
         </div>
       </aside>
 
-      {/* Mobile: 64px + safe area, active tab = purple underline */}
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      {/* Mobile: frosted iOS tab bar, 64px + safe area. Active = full ink + short underline (v0.2: white, was purple). */}
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-card/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
         {TABS.map((t) => (
           <Link
             key={t.href}

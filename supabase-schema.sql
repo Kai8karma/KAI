@@ -74,10 +74,12 @@ create table if not exists council_sessions (
   prompt_version text not null default 'v1',
   status text not null default 'open' check (status in ('open','finalized','no_consensus')),
   final_answer jsonb,          -- { title, summary, risks, next_steps, sources[] }
+  draft_final jsonb,           -- auto mode: synthesizer draft, human still finalizes
   dissent_log text not null default '',
   created_at timestamptz not null default now(),
   finalized_at timestamptz
 );
+alter table council_sessions add column if not exists draft_final jsonb;
 alter table vault_items drop constraint if exists vault_items_council_fk;
 alter table vault_items add constraint vault_items_council_fk foreign key (council_session_id) references council_sessions(id) on delete set null;
 

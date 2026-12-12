@@ -60,11 +60,11 @@ export default function AffiliatesPage() {
           <Card className="grid grid-cols-2 gap-3">
             <div>
               <p className="text-xs uppercase text-muted">Total earned</p>
-              <p className="text-2xl font-extrabold text-fg/80">{formatMoney(t.earned)}</p>
+              <p className="font-mono text-2xl font-bold tnum text-fg/80">{formatMoney(t.earned)}</p>
             </div>
             <div>
               <p className="text-xs uppercase text-muted">Total received</p>
-              <p className="text-2xl font-extrabold">{t.received > 0 ? <span className="text-received">{formatMoney(t.received)}</span> : <span className="text-muted">$0</span>}</p>
+              <p className="font-mono text-2xl font-bold tnum">{t.received > 0 ? <span className="text-received">{formatMoney(t.received)}</span> : <span className="text-muted">$0</span>}</p>
               {t.received === 0 && <p className="text-xs text-muted">Nothing disbursed yet</p>}
             </div>
           </Card>

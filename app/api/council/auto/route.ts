@@ -1,0 +1,79 @@
+import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
+import { AUTO_MAX_TOKENS, AutoSchema, buildCouncilPrompt, buildSynthPrompt, MODELS, parseModelOutput, parseSynth, SEAT_API_MODELS, SYNTH_MODEL } from "@/lib/council";
+import { callOpenRouter, errorText } from "@/lib/openrouter";
+import { redactForFreeTier } from "@/lib/redact";
+import { assertOpen, loadSession } from "@/lib/server";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+
+// Auto mode: ask once, every seat answers in parallel through one OpenRouter key, then a synthesizer
+// drafts the final answer and a stance per card. Votes it fills are suggestions (audited as auto, never
+// overwrite a human vote); finalizing stays a human action. Prompts are always redacted before leaving.
+export const POST = handle(async (req: Request) => {
+  const { db, audit } = await getCtx(req);
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) throw new HttpError(400, "AUTO_DISABLED", "Auto mode is off: no OPENROUTER_API_KEY on the server. Paste answers manually.");
+  const body = await parseBody(req, AutoSchema);
+  const session = await loadSession(db, body.session_id);
+  assertOpen(session);
+
+  const mc = session.master_context_id ? await db.get("vault_items", session.master_context_id) : null;
+  const redaction = redactForFreeTier(buildCouncilPrompt({ question: session.question, link: session.link, goal: session.goal, masterContext: mc?.content ?? null }));
+  const seats = [...new Set(body.seats)];
+  const settled = await Promise.allSettled(seats.map((s) => callOpenRouter(key, SEAT_API_MODELS[s], redaction.text, AUTO_MAX_TOKENS)));
+
+  let cost = 0;
+  const results: Array<{ seat: string; ok: boolean; error?: string }> = [];
+  for (const [i, r] of settled.entries()) {
+    const seat = seats[i] ?? "claude";
+    if (r.status === "rejected") {
+      results.push({ seat, ok: false, error: errorText(r.reason) });
+      continue;
+    }
+    cost += r.value.cost;
+    const p = parseModelOutput(r.value.text);
+    await db.insert("council_cards", {
+      session_id: session.id,
+      model: MODELS.find((m) => m.id === seat)?.model ?? seat,
+      answer: p.answer,
+      confidence: p.confidence,
+      vote: null,
+      dissent_reason: "",
+      sources: p.sources,
+      mode: "api",
+      prompt_version: session.prompt_version,
+      updated_at: new Date().toISOString(),
+    });
+    results.push({ seat, ok: true });
+  }
+
+  // Synthesis over every card in the session (auto + any pasted), once there are at least 2.
+  const cards = (await db.list("council_cards", { session_id: session.id })).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let synth: { ok: boolean; error?: string; votes?: number } = { ok: false, error: "Needs at least 2 answers" };
+  if (cards.length >= 2) {
+    try {
+      const prompt = redactForFreeTier(buildSynthPrompt(session.question, cards)).text;
+      const r = await callOpenRouter(key, SYNTH_MODEL, prompt, 2000);
+      cost += r.cost;
+      const parsed = parseSynth(r.text, cards.map((c) => c.id));
+      if (!parsed) throw new Error("Synthesizer reply was not valid JSON");
+      let applied = 0;
+      for (const v of parsed.votes) {
+        const card = cards.find((c) => c.id === v.card_id);
+        if (!card || card.vote) continue; // never overwrite a human vote
+        await db.update("council_cards", card.id, { vote: v.vote, dissent_reason: v.reason, updated_at: new Date().toISOString() });
+        await audit("council.vote", { session_id: session.id, card_id: card.id, model: card.model, from: null, to: v.vote, reason: v.reason || undefined, auto: true, by: SYNTH_MODEL });
+        applied++;
+      }
+      await db.update("council_sessions", session.id, { draft_final: parsed.final });
+      synth = { ok: true, votes: applied };
+    } catch (e) {
+      synth = { ok: false, error: errorText(e) };
+    }
+  }
+
+  const cost_usd = Math.round(cost * 10000) / 10000;
+  await audit("council.auto", { session_id: session.id, seats, models: seats.map((s) => SEAT_API_MODELS[s]), ok: results.filter((r) => r.ok).length, synth: synth.ok, cost_usd, redacted: redaction.count });
+  return ok({ results, synth, cost_usd, redaction: { count: redaction.count } });
+});

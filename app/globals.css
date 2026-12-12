@@ -2,21 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Theme: dark #0A0A0B, white text, 1px #222 borders, purple #7C5CFF + cyan #00D4FF. */
+/* Theme v0.2 (COUNCIL-2026-12-12-003): monochrome instrument. iOS system palette.
+   brand = primary ink (white on dark, black on light); status colors always ship with a text label. */
 :root {
-  --bg: 246 246 248;
-  --fg: 10 10 11;
+  --bg: 242 242 247; /* #F2F2F7 */
+  --fg: 0 0 0;
   --card: 255 255 255;
-  --line: 221 221 228;
-  --muted: 90 90 102;
+  --well: 229 229 234; /* #E5E5EA */
+  --line: 209 209 214; /* #D1D1D6 */
+  --muted: 99 99 102; /* #636366, 5.7:1 on white */
+  --brand: 0 0 0;
+  --on-brand: 255 255 255;
+  --cyan: 28 28 30; /* link ink */
+  --agree: 36 138 61; /* #248A3D */
+  --partial: 178 80 0; /* #B25000 */
+  --dissent: 215 0 21; /* #D70015 */
   color-scheme: light;
 }
 .dark {
-  --bg: 10 10 11;
+  --bg: 0 0 0; /* OLED */
   --fg: 255 255 255;
-  --card: 20 20 22;
-  --line: 34 34 34; /* #222 */
-  --muted: 161 161 170;
+  --card: 28 28 30; /* #1C1C1E */
+  --well: 18 18 20; /* #121214 */
+  --line: 44 44 46; /* #2C2C2E hairline */
+  --muted: 142 142 147; /* #8E8E93 */
+  --brand: 255 255 255;
+  --on-brand: 0 0 0;
+  --cyan: 235 235 245; /* link ink */
+  --agree: 48 209 88; /* #30D158 */
+  --partial: 255 214 10; /* #FFD60A */
+  --dissent: 255 69 58; /* #FF453A */
   color-scheme: dark;
 }
 
@@ -28,13 +43,14 @@ body {
   @apply bg-bg text-fg antialiased;
   font-size: 15px;
   overflow-x: hidden;
+  font-feature-settings: "tnum" 0;
 }
 h1 {
   font-size: 20px;
   font-weight: 700;
 }
 :focus-visible {
-  outline: 2px solid #7c5cff;
+  outline: 2px solid rgb(var(--fg));
   outline-offset: 2px;
 }
 /* 16px inputs stop iOS from zooming on focus */
@@ -53,6 +69,9 @@ select {
   scrollbar-width: none;
 }
 input[type="range"] {
-  accent-color: #00d4ff;
+  accent-color: rgb(var(--fg));
   min-height: 44px;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
 }

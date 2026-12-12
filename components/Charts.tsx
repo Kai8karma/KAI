@@ -3,7 +3,8 @@ import { useState } from "react";
 import { formatMoney } from "@/lib/money";
 
 // Palettes validated with the dataviz validator (dark #141416 + light #FFFFFF surfaces).
-const EARNED = "#7C5CFF";
+// Earned is deliberately neutral gray (master prompt: "Earned gray"); validator: CVD + contrast pass, chroma floor fails by design.
+const EARNED = "#8E8E93";
 const RECEIVED = "#16A34A";
 export const CATEGORICAL = ["#7C5CFF", "#00A8CC", "#D9529B", "#9A8F1A"] as const; // fixed order; 5th+ → "Other"
 const OTHER = "#71717A";

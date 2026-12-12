@@ -15,7 +15,7 @@ export function EarningsKPI({ t }: { t: MoneyTotals }) {
       {items.map((i, idx) => (
         <div key={i.label} className={`min-w-0 rounded-card border border-line bg-card p-3 ${idx === 0 ? "col-span-2 sm:col-span-1" : ""}`}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{i.label}</p>
-          <p className={`mt-1 text-xl font-extrabold ${i.tone}`}>{formatMoney(i.value)}</p>
+          <p className={`mt-1 font-mono text-xl font-bold tnum ${i.tone}`}>{formatMoney(i.value)}</p>
           {i.note && <p className="text-[11px] text-muted">{i.note}</p>}
         </div>
       ))}

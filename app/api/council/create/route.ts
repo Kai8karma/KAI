@@ -1,6 +1,7 @@
 import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
 import { CreateSessionSchema, PROMPT_VERSION } from "@/lib/council";
 import { nextSessionCode } from "@/lib/server";
+import { routeAsk } from "@/lib/askRouter";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,11 @@ export const POST = handle(async (req: Request) => {
     prompt_version: PROMPT_VERSION,
     status: "open",
     final_answer: null,
+    draft_final: null,
     dissent_log: "",
     finalized_at: null,
   });
-  await audit("council.create", { session_id: session.id, code: session.code, goal: session.goal, prompt_version: PROMPT_VERSION });
+  const ask = routeAsk({ question: body.question, link: body.link ?? null, goal: body.goal, subs: await db.list("subscriptions") });
+  await audit("council.create", { session_id: session.id, code: session.code, goal: session.goal, prompt_version: PROMPT_VERSION, suggested_seats: ask.seats, route: ask.kind });
   return ok({ session_id: session.id, code: session.code }, 201);
 });

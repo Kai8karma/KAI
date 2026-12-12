@@ -11,16 +11,18 @@ const config: Config = {
         card: "rgb(var(--card) / <alpha-value>)",
         line: "rgb(var(--line) / <alpha-value>)",
         muted: "rgb(var(--muted) / <alpha-value>)",
-        brand: "#7C5CFF", // purple accent
-        cyan: "#00D4FF", // council vote accent
-        agree: "#22C55E",
-        partial: "#F59E0B",
-        dissent: "#EF4444",
-        received: "#22C55E",
+        well: "rgb(var(--well) / <alpha-value>)",
+        brand: "rgb(var(--brand) / <alpha-value>)", // primary ink (v0.2 monochrome)
+        onbrand: "rgb(var(--on-brand) / <alpha-value>)",
+        cyan: "rgb(var(--cyan) / <alpha-value>)", // link ink
+        agree: "rgb(var(--agree) / <alpha-value>)",
+        partial: "rgb(var(--partial) / <alpha-value>)",
+        dissent: "rgb(var(--dissent) / <alpha-value>)",
+        received: "rgb(var(--agree) / <alpha-value>)",
       },
       fontFamily: {
-        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
-        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["-apple-system", "BlinkMacSystemFont", "SF Pro Text", "Inter", "system-ui", "Segoe UI", "Roboto", "sans-serif"],
+        mono: ["SF Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       borderRadius: { card: "16px" },
       minHeight: { tap: "44px" },

@@ -46,7 +46,7 @@ Real use: create a free Supabase project, run [`supabase-schema.sql`](supabase-s
 ## The six tabs
 | Tab | What it does |
 |---|---|
-| **Council** | Question + optional link + goal. Manual mode: copy each seat's prompt (free-tier seats redacted, with preview), paste answers back. API mode: fan out to OpenRouter `:free` models. Each card: editable answer, confidence slider, source chips, vote chips. Suggest final from majority Agree → Final Answer (Title / Summary / Risks / Next steps / Sources) → Save to Vault · Save as Brief · Generate Images · Publish to Queue. |
+| **Council** | Question + optional link + goal. The ask router picks the seats. **Auto mode** (default when `OPENROUTER_API_KEY` is set): ask once → every seat answers server-side on its API model → a synthesizer drafts the Final Answer and suggests votes → you review and finalize. Typical cost a few cents per council, shown on screen and in the audit log. Manual paste stays as a fallback (and the only path without a key). Each card: editable answer, confidence slider, source chips, vote chips. Suggest final from majority Agree → Final Answer (Title / Summary / Risks / Next steps / Sources) → Save to Vault · Save as Brief · Generate Images · Publish to Queue. |
 | **Mesh** | Subscriptions table (name, plan, model, cost + any currency, status, last used, value score, duplicate of, capabilities). Plan is free-form (Free / Go / Plus / Pro / Business / Enterprise / anything). Seeded example: Claude Pro $20 + Google AI Pro $19.99 + ChatGPT Go ₹399 + OpenRouter $0 + Meta AI $0 = **$39.99 + ₹399** — totals are summed per currency, never converted. Duplicate detector, ROI, CSV export, "client pays for their stack" toggle, $200 AI budget (USD). |
 | **Affiliates** | Profile (name, bio, links, photo) with a public page at `/p/<username>`. Programs with threshold + next payout. **Mark Received** requires date + method + amount. Payout blockers keep money out of the cashout queue. |
 | **Earnings** | Earned / Received / Pending / Cashout Ready / Reinvest Available. Earned vs Received bars + program donut (with table view). Reinvest 50/30/20 stays **locked until Received > 0**. Unknown threshold → "Need Payouts screenshot to confirm threshold". |
@@ -71,7 +71,7 @@ Real use: create a free Supabase project, run [`supabase-schema.sql`](supabase-s
 | DB + auth | Supabase (magic link, RLS on every table) | `supabase-schema.sql` |
 | Keepalive | GitHub Actions or Upstash QStash, every 6 days | `.github/workflows/keepalive.yml`, `/api/cron/keepalive` |
 | Backup | Neon | `.github/workflows/backup.yml` (skips if unset) |
-| AI (API mode) | OpenRouter `:free` models only | allowlist in `lib/council.ts` |
+| AI (auto mode) | One OpenRouter key; paid seats cost cents, the free seat $0; output capped at 1,200 tokens per call | seat→model map `SEAT_API_MODELS` in `lib/council.ts` |
 | Analytics / errors / email | PostHog / Sentry / Resend | stubs with TODOs in `lib/telemetry.ts` |
 
 ## Mobile

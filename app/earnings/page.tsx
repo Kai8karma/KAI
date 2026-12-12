@@ -145,7 +145,7 @@ function Revert({ event, onClose }: { event: EarningRow; onClose: () => void }) 
 
 const BUCKETS: Array<{ k: keyof Split; label: string; color: string }> = [
   { k: "reinvest", label: "Reinvest in Stack", color: "bg-brand" },
-  { k: "save", label: "Save", color: "bg-cyan" },
+  { k: "save", label: "Save", color: "bg-muted" },
   { k: "cashout", label: "Cashout", color: "bg-received" },
 ];
 

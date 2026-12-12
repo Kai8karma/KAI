@@ -71,6 +71,8 @@ export interface CouncilSession {
   prompt_version: string;
   status: SessionStatus;
   final_answer: FinalAnswer | null;
+  /** Auto mode: the synthesizer's draft. Pre-fills the Final Answer editor; never final until the human finalizes. */
+  draft_final?: FinalAnswer | null;
   dissent_log: string;
   created_at: string;
   finalized_at: string | null;

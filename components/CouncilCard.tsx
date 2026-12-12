@@ -11,10 +11,11 @@ interface Props {
   locked: boolean;
   onVote: (vote: VoteType, reason: string) => Promise<void>;
   onEdit: (patch: { answer?: string; confidence?: number; sources?: string[] }) => Promise<void>;
+  onDelete?: () => Promise<void>;
 }
 
 /** Model badge top-left, vote chips top-right, answer middle (editable), confidence slider, sources as chips. */
-export function CouncilCard({ card, locked, onVote, onEdit }: Props) {
+export function CouncilCard({ card, locked, onVote, onEdit, onDelete }: Props) {
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(card.answer);
   const [conf, setConf] = useState(card.confidence);
@@ -37,10 +38,10 @@ export function CouncilCard({ card, locked, onVote, onEdit }: Props) {
   };
 
   return (
-    <article className={`flex h-full min-w-0 flex-col gap-3 rounded-card border bg-card p-4 ${card.vote === "Dissent" ? "border-dissent/60" : "border-line"}`}>
-      <header className="flex items-start justify-between gap-2">
+    <article className={`flex h-full min-w-0 flex-col gap-3 rounded-card border bg-card p-4 ${card.vote === "Dissent" ? "border-line border-l-2 border-l-dissent" : "border-line"}`}>
+      <header className="flex flex-col gap-2">
         <div className="min-w-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-xs font-bold text-brand">{card.model}</span>
+          <span className="font-mono text-xs font-bold uppercase tracking-wider text-fg">{card.model}</span>
           {planLabel && <span className="ml-1.5 text-[11px] text-muted">{planLabel}</span>}
           <p className="mt-1 text-[11px] text-muted">
             {card.mode} · prompt {card.prompt_version} · {new Date(card.created_at).toLocaleString()}
@@ -88,9 +89,20 @@ export function CouncilCard({ card, locked, onVote, onEdit }: Props) {
           <>
             <Collapsible text={card.answer} lines={5} />
             {!locked && (
-              <button type="button" className="min-h-tap text-sm font-semibold text-muted underline" onClick={() => setEditing(true)}>
-                Edit answer
-              </button>
+              <div className="flex gap-4">
+                <button type="button" className="min-h-tap text-sm font-semibold text-muted underline" onClick={() => setEditing(true)}>
+                  Edit answer
+                </button>
+                {onDelete && (
+                  <button
+                    type="button"
+                    className="min-h-tap text-sm font-semibold text-dissent underline"
+                    onClick={() => window.confirm(`Delete this ${card.model} card? Use this for answers pasted by mistake.`) && void run(onDelete)}
+                  >
+                    Delete card
+                  </button>
+                )}
+              </div>
             )}
           </>
         )}
@@ -99,7 +111,7 @@ export function CouncilCard({ card, locked, onVote, onEdit }: Props) {
       <label className="block">
         <span className="flex justify-between text-xs text-muted">
           <span>Confidence</span>
-          <span className="font-semibold text-cyan">{conf}</span>
+          <span className="font-mono font-semibold text-fg tnum">{conf}</span>
         </span>
         <input
           type="range"

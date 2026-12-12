@@ -31,13 +31,19 @@ const lines = (t: string) =>
 export function FinalEditor({ detail, onDone }: { detail: SessionDetail; onDone: () => void }) {
   const toast = useUi((s) => s.toast);
   const suggestion = suggestFinal(detail.session.question, detail.cards);
-  const [f, setF] = useState<Final>(suggestion.final ?? { title: detail.session.question.split("\n")[0]?.slice(0, 120) ?? "", summary: "", risks: "", next_steps: "", sources: [] });
+  const [f, setF] = useState<Final>(detail.session.draft_final ?? suggestion.final ?? { title: detail.session.question.split("\n")[0]?.slice(0, 120) ?? "", summary: "", risks: "", next_steps: "", sources: [] });
   const [srcText, setSrcText] = useState(f.sources.join("\n"));
   const [notes, setNotes] = useState("");
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const unvoted = detail.cards.filter((c) => !c.vote).length;
   const enough = detail.cards.length >= MIN_MODELS_FOR_VOTE;
+  const blockers = [
+    !enough && `Add ${MIN_MODELS_FOR_VOTE - detail.cards.length} more answer${MIN_MODELS_FOR_VOTE - detail.cards.length === 1 ? "" : "s"} (at least ${MIN_MODELS_FOR_VOTE} seats).`,
+    unvoted > 0 && `Vote on ${unvoted} card${unvoted === 1 ? "" : "s"} (pasted by mistake? Delete it).`,
+    !f.title.trim() && "Write a title.",
+    !f.summary.trim() && "Write a summary (or tap Suggest).",
+  ].filter((b): b is string => Boolean(b));
 
   const send = async (outcome: "final" | "no_consensus") => {
     setBusy(true);
@@ -56,7 +62,7 @@ export function FinalEditor({ detail, onDone }: { detail: SessionDetail; onDone:
   };
 
   return (
-    <section className="space-y-3 rounded-card border border-line border-l-4 border-l-brand bg-card p-4" aria-labelledby="final-h">
+    <section className="space-y-3 rounded-card border border-line bg-card p-4" aria-labelledby="final-h">
       <div className="flex items-center justify-between gap-2">
         <h2 id="final-h" className="font-bold">
           Final Answer
@@ -76,8 +82,7 @@ export function FinalEditor({ detail, onDone }: { detail: SessionDetail; onDone:
         </Button>
       </div>
       <p className="text-xs text-muted">{suggestion.reason} You approve the final answer — the app never auto-picks a winner.</p>
-      {!enough && <p className="text-sm text-partial">Add at least {MIN_MODELS_FOR_VOTE} Council Cards.</p>}
-      {enough && unvoted > 0 && <p className="text-sm text-partial">Vote on {unvoted} more card(s) to finalize.</p>}
+
       <Field label="Title">
         <Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
       </Field>
@@ -97,11 +102,21 @@ export function FinalEditor({ detail, onDone }: { detail: SessionDetail; onDone:
         <Textarea rows={2} className="min-h-[64px]" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Facts the models disagreed on" />
       </Field>
       <ErrorNote error={err} />
+      {blockers.length > 0 && (
+        <ul className="space-y-1 rounded-xl border border-line bg-well p-3 text-sm" aria-label="Before you can finalize">
+          <li className="font-mono text-[11px] uppercase tracking-wider text-muted">Before you can finalize</li>
+          {blockers.map((b) => (
+            <li key={b} className="flex gap-2">
+              <span aria-hidden="true">○</span> {b}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <Button tone="ghost" disabled={busy} onClick={() => send("no_consensus")}>
           No consensus
         </Button>
-        <Button disabled={busy || !enough || unvoted > 0 || !f.title.trim() || !f.summary.trim()} onClick={() => send("final")}>
+        <Button disabled={busy || blockers.length > 0} onClick={() => send("final")}>
           Approve & finalize
         </Button>
       </div>
@@ -137,7 +152,7 @@ export function FinalView({ detail }: { detail: SessionDetail }) {
   const mine = images.data?.images.filter((i) => i.council_session_id === detail.session.id) ?? [];
 
   return (
-    <section className="space-y-3 rounded-card border border-line border-l-4 border-l-brand bg-card p-5" aria-labelledby="final-h">
+    <section className="space-y-3 rounded-card border border-line bg-card p-5" aria-labelledby="final-h">
       <div className="flex items-start justify-between gap-2">
         <h2 id="final-h" className="text-lg font-bold">
           {f.title}

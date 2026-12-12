@@ -53,7 +53,7 @@ export default function VaultPage() {
         </div>
         <div className="flex flex-wrap gap-2" aria-label="Filter by tag">
           {allTags(items).map((t) => (
-            <button key={t} type="button" aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)} className={`min-h-tap rounded-full px-3 text-xs ${tag === t ? "bg-brand text-white" : "bg-line text-muted"}`}>
+            <button key={t} type="button" aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)} className={`min-h-tap rounded-full px-3 text-xs ${tag === t ? "bg-brand text-onbrand" : "bg-line text-muted"}`}>
               #{t}
             </button>
           ))}

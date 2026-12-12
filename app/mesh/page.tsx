@@ -47,7 +47,7 @@ export default function MeshPage() {
         <div className="space-y-4">
           <Card>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">AI-only monthly</p>
-            <p className="mt-1 text-3xl font-extrabold">{d.totals.ai_total_label}</p>
+            <p className="mt-1 font-mono text-[26px] font-bold tnum">{d.totals.ai_total_label}</p>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="AI budget used">
               <div className="h-full bg-brand" style={{ width: `${pct}%` }} />
             </div>
