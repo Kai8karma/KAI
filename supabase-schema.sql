@@ -241,6 +241,25 @@ create table if not exists roadmap_items (
 );
 create index if not exists roadmap_items_repo_idx on roadmap_items(repo, position);
 
+-- News & papers: free feeds (arXiv, Hugging Face, lab blogs, HN), with "can I ship it?" digests.
+create table if not exists news_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  source text not null,
+  kind text not null check (kind in ('news','paper','model')),
+  title text not null,
+  url text not null,
+  summary text not null default '',
+  published_at timestamptz,
+  topics text[] not null default '{}',
+  code_url text,
+  score real not null default 0,
+  digest jsonb,
+  created_at timestamptz not null default now(),
+  unique (user_id, url)
+);
+create index if not exists news_items_published_idx on news_items(published_at desc);
+
 -- ---------- Row Level Security ----------
 alter table users enable row level security;
 drop policy if exists own_profile on users;
@@ -250,7 +269,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['subscriptions','vault_items','council_sessions','council_cards','affiliates','earnings',
-                           'pipelines','pipeline_runs','images','publish_queue','audit_logs','kg_edges','roadmap_items']
+                           'pipelines','pipeline_runs','images','publish_queue','audit_logs','kg_edges','roadmap_items','news_items']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists own_rows on %I', t);

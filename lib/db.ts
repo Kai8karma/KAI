@@ -95,6 +95,7 @@ const EMPTY: Store = {
   audit_logs: [],
   kg_edges: [],
   roadmap_items: [],
+  news_items: [],
 };
 
 // Serverless hosts (Vercel) only allow writes under /tmp; data there is throwaway by design.

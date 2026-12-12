@@ -14,6 +14,7 @@ export const TABS = [
   { href: "/affiliates", label: "Affiliates", icon: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" {...P} /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" {...P} /></> },
   { href: "/earnings", label: "Earnings", icon: <path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" {...P} /> },
   { href: "/vault", label: "Vault", icon: <><rect x="3" y="4" width="18" height="16" rx="3" {...P} /><circle cx="12" cy="12" r="3" {...P} /><path d="M12 9V7m0 10v-2" {...P} /></> },
+  { href: "/news", label: "News", icon: <><rect x="3" y="4" width="14" height="16" rx="2" {...P} /><path d="M17 8h3v10a2 2 0 0 1-2 2H6M7 8h6M7 12h6M7 16h3" {...P} /></> },
   { href: "/pipelines", label: "Pipelines", icon: <><circle cx="5" cy="12" r="2" {...P} /><circle cx="19" cy="12" r="2" {...P} /><rect x="9" y="9" width="6" height="6" rx="1.5" {...P} /><path d="M7 12h2m6 0h2" {...P} /></> },
 ] as const;
 
@@ -67,7 +68,7 @@ export function BottomNav() {
       </aside>
 
       {/* Mobile: frosted iOS tab bar, 64px + safe area. Active = full ink + short underline (v0.2: white, was purple). */}
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-card/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-line bg-card/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
         {TABS.map((t) => (
           <Link
             key={t.href}

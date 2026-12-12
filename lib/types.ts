@@ -278,6 +278,7 @@ export interface Tables {
   audit_logs: AuditLog;
   kg_edges: KgEdge;
   roadmap_items: RoadmapItem;
+  news_items: NewsItem;
 }
 
 export interface KgEdge {
@@ -304,6 +305,21 @@ export interface RoadmapItem {
   pr_url: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface NewsItem {
+  id: string;
+  source: string;
+  kind: "news" | "paper" | "model";
+  title: string;
+  url: string;
+  summary: string;
+  published_at: string | null;
+  topics: string[];
+  code_url: string | null;
+  score: number;
+  digest: { what: string; production: "ready" | "soon" | "research"; why: string; how_to_use: string; try_it: string; model: string } | null;
+  created_at: string;
 }
 
 export type TableName = keyof Tables;
