@@ -1,6 +1,7 @@
 "use client";
 import { browserSupabase } from "./supabase";
 import { readCache } from "./offline";
+import { parseNdjson } from "./sse";
 import { useUi } from "./store";
 import type { ApiError } from "./types";
 
@@ -47,6 +48,37 @@ export async function api<T>(path: string, init?: { method?: "GET" | "POST" | "D
   useUi.getState().setOffline(false);
   if (cacheable) void readCache.set(path, json).catch(() => undefined);
   return json as T;
+}
+
+/** POST that reads an NDJSON stream; onEvent gets each object as it arrives. Errors before the stream throw like api(). */
+export async function apiStream<E>(path: string, body: unknown, onEvent: (e: E) => void): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const sb = browserSupabase();
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store" });
+  } catch {
+    throw new ApiClientError("You're offline — changes need a connection.", "NETWORK", 0);
+  }
+  if (!res.ok || !res.body) {
+    const e = (await res.json().catch(() => ({}))) as Partial<ApiError>;
+    throw new ApiClientError(e.error ?? "Request failed", e.code ?? "ERROR", res.status);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const { items, rest } = parseNdjson<E>(buf + dec.decode(value, { stream: true }));
+    buf = rest;
+    items.forEach(onEvent);
+  }
+  if (buf.trim()) parseNdjson<E>(`${buf}\n`).items.forEach(onEvent);
 }
 
 export function errMsg(e: unknown): string {

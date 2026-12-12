@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/client";
+import { api, apiStream } from "@/lib/client";
 import { buildCouncilPrompt, MODELS, seatModel } from "@/lib/council";
 import { useConfig, useMesh, useSeatScores, useVault } from "@/lib/hooks";
 import { orderSeats, routeAsk, type SeatId } from "@/lib/askRouter";
@@ -386,13 +386,50 @@ type AutoResult = {
   repo: { ok: boolean; error?: string } | null;
   redaction: { count: number };
 };
+type AutoEvent =
+  | { type: "context"; tools: AutoResult["tools"]; memory: boolean; semantic: boolean; repo: AutoResult["repo"]; redacted: number }
+  | { type: "seat_start"; seat: SeatId; model: string }
+  | { type: "delta"; seat: SeatId; text: string }
+  | { type: "seat_done"; seat: SeatId; ok: boolean; error?: string }
+  | { type: "synth_start"; model: string }
+  | ({ type: "done" } & AutoResult)
+  | { type: "error"; error: string };
+type Live = { model: string; text: string; status: "streaming" | "done" | "error"; error?: string };
+
+/** One seat answering live: text appears as the model writes it. */
+function LivePane({ seat, live }: { seat: SeatId; live: Live }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [live.text]);
+  const dot = live.status === "streaming" ? "bg-cyan animate-pulse motion-reduce:animate-none" : live.status === "done" ? "bg-agree" : "bg-dissent";
+  return (
+    <div className="kai-rise rounded-xl border border-line bg-well p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
+          {labelOf(seat)}
+        </span>
+        <span className="truncate font-mono text-[10px] text-muted">{live.model}</span>
+      </div>
+      <div ref={ref} className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-fg/90">
+        {live.status === "error" ? <span className="text-dissent">{live.error}</span> : live.text || <span className="text-muted">Thinking…</span>}
+        {live.status === "streaming" && live.text && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse bg-fg/60 motion-reduce:animate-none" aria-hidden="true" />}
+      </div>
+    </div>
+  );
+}
 
 /**
- * Auto mode: ask once → every suggested seat answers server-side → synthesizer drafts the final answer and votes.
- * Runs by itself the first time an empty session opens. You review, change any vote, and finalize.
+ * Auto mode: ask once → every suggested seat answers server-side, streamed live → synthesizer drafts the final
+ * answer and votes. Runs by itself the first time an empty session opens. You review, change any vote, and finalize.
  */
 function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { sessionId: string; tier: "standard" | "max"; enabled: boolean; suggested: SeatId[]; cards: CouncilCardRow[]; onDone: () => void }) {
-  const [busy, setBusy] = useState<SeatId[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"research" | "seats" | "synth" | null>(null);
+  const [live, setLive] = useState<Partial<Record<SeatId, Live>>>({});
+  const [ctx, setCtx] = useState<Extract<AutoEvent, { type: "context" }> | null>(null);
   const [res, setRes] = useState<AutoResult | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const started = useRef(false);
@@ -401,15 +438,31 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
 
   const run = async (seats: SeatId[]) => {
     if (!seats.length) return;
-    setBusy(seats);
+    setBusy(true);
     setErr(null);
+    setRes(null);
+    setLive({});
+    setPhase("research");
     try {
-      setRes(await api<AutoResult>("/api/council/auto", { body: { session_id: sessionId, seats } }));
+      await apiStream<AutoEvent>("/api/council/auto/stream", { session_id: sessionId, seats }, (e) => {
+        if (e.type === "context") {
+          setCtx(e);
+          setPhase("seats");
+        } else if (e.type === "seat_start") setLive((l) => ({ ...l, [e.seat]: { model: e.model, text: "", status: "streaming" } }));
+        else if (e.type === "delta") setLive((l) => ({ ...l, [e.seat]: { ...(l[e.seat] as Live), text: (l[e.seat]?.text ?? "") + e.text } }));
+        else if (e.type === "seat_done") {
+          setLive((l) => ({ ...l, [e.seat]: { ...(l[e.seat] as Live), status: e.ok ? "done" : "error", error: e.error } }));
+          if (e.ok) onDone(); // card is saved: show it under its seat right away
+        } else if (e.type === "synth_start") setPhase("synth");
+        else if (e.type === "done") setRes(e);
+        else if (e.type === "error") setErr(new Error(e.error));
+      });
       onDone();
     } catch (e) {
       setErr(e);
     } finally {
-      setBusy(null);
+      setBusy(false);
+      setPhase(null);
     }
   };
 
@@ -433,17 +486,29 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
     );
   }
 
+  const seatsLive = Object.entries(live) as Array<[SeatId, Live]>;
+  const info = res ?? (ctx ? { tools: ctx.tools, memory: ctx.memory, semantic: ctx.semantic, repo: ctx.repo, redaction: { count: ctx.redacted } } : null);
+  const PHASE = { research: "Gathering evidence, repo and memory…", seats: `Seats answering live · ${seatsLive.filter(([, l]) => l.status !== "streaming").length}/${seatsLive.length} done`, synth: "Drafting the final answer and suggesting votes…" };
+
   return (
-    <Card className="space-y-2" aria-live="polite">
+    <Card className="space-y-3" aria-live="polite" aria-busy={busy}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold">Auto council</p>
-        {res && <span className="tnum font-mono text-xs text-muted">${res.cost_usd.toFixed(4)}</span>}
+        {res ? <span className="tnum font-mono text-xs text-muted">${res.cost_usd.toFixed(4)}</span> : phase && <span className="text-xs text-muted">{PHASE[phase]}</span>}
       </div>
-      {busy ? (
-        <p className="text-sm text-muted">
-          Asking {busy.map(labelOf).join(", ")}, then drafting the answer… (up to 2 min)
-        </p>
-      ) : res ? (
+      {busy && phase === "research" && (
+        <div className="h-1 overflow-hidden rounded-full bg-well" aria-hidden="true">
+          <div className="kai-indeterminate h-full w-1/3 rounded-full bg-fg/60" />
+        </div>
+      )}
+      {seatsLive.length > 0 && (busy || !res) && (
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {seatsLive.map(([seat, l]) => (
+            <LivePane key={seat} seat={seat} live={l} />
+          ))}
+        </div>
+      )}
+      {res && (
         <ul className="space-y-0.5 text-xs">
           {res.results.map((r) => (
             <li key={r.seat} className={r.ok ? "text-fg" : "text-dissent"}>
@@ -454,18 +519,17 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
           <li className={res.synth.ok ? "text-fg" : "text-dissent"}>
             {res.synth.ok ? `✓ Draft written, ${res.synth.votes ?? 0} votes suggested. Review below, change any vote, then Finalize.` : `✕ Draft: ${res.synth.error}`}
           </li>
-          {res.repo && <li className={res.repo.ok ? "text-muted" : "text-dissent"}>{res.repo.ok ? "Repo context included." : `Repo context skipped: ${res.repo.error}`}</li>}
-          {res.memory && <li className="text-muted">Related past decisions included from memory{res.semantic ? " (matched by meaning)" : ""}.</li>}
-          {res.tools.length > 0 && (
-            <li className="text-muted">
-              Research: {res.tools.map((t) => (t.ok ? `${t.tool} ${t.n}` : `${t.tool} ✕ ${t.error}`)).join(" · ")}
-            </li>
-          )}
-          {res.redaction.count > 0 && <li className="text-muted">{res.redaction.count} private item(s) redacted before sending.</li>}
         </ul>
-      ) : (
-        <p className="text-xs text-muted">{cards.length ? `${cards.length} answer${cards.length === 1 ? "" : "s"} in.` : "Ready."} Each seat runs on its API model through OpenRouter, so no copy-paste.</p>
       )}
+      {info && (
+        <ul className="space-y-0.5 text-xs text-muted">
+          {info.repo && <li className={info.repo.ok ? "" : "text-dissent"}>{info.repo.ok ? "Repo context included." : `Repo context skipped: ${info.repo.error}`}</li>}
+          {info.memory && <li>Related past decisions included from memory{info.semantic ? " (matched by meaning)" : ""}.</li>}
+          {info.tools.length > 0 && <li>Research: {info.tools.map((t) => (t.ok ? `${t.tool} ${t.n}` : `${t.tool} ✕ ${t.error}`)).join(" · ")}</li>}
+          {info.redaction.count > 0 && <li>{info.redaction.count} private item(s) redacted before sending.</li>}
+        </ul>
+      )}
+      {!busy && !res && !seatsLive.length && <p className="text-xs text-muted">{cards.length ? `${cards.length} answer${cards.length === 1 ? "" : "s"} in.` : "Ready."} Each seat runs on its API model through OpenRouter, so no copy-paste.</p>}
       <ErrorNote error={err} />
       {!busy && missing.length > 0 && (
         <Button tone="ghost" className="w-full" onClick={() => void run(cards.length ? missing.filter((m) => suggested.includes(m)).concat(missing.filter((m) => !suggested.includes(m))).slice(0, 2) : suggested)}>
