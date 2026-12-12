@@ -221,6 +221,24 @@ create table if not exists kg_edges (
 create index if not exists kg_edges_dst_idx on kg_edges(dst);
 create index if not exists kg_edges_session_idx on kg_edges(session_id);
 
+-- Roadmap pipeline: ROADMAP.md items → one Council each → agent draft PR (code) or plan (human).
+create table if not exists roadmap_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  repo text not null,
+  phase text not null,
+  title text not null,
+  detail text not null default '',
+  kind text not null default 'code' check (kind in ('code','human')),
+  status text not null default 'todo' check (status in ('todo','council','building','review','done')),
+  position int not null default 0,
+  session_id uuid references council_sessions(id) on delete set null,
+  pr_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists roadmap_items_repo_idx on roadmap_items(repo, position);
+
 -- ---------- Row Level Security ----------
 alter table users enable row level security;
 drop policy if exists own_profile on users;
@@ -230,7 +248,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['subscriptions','vault_items','council_sessions','council_cards','affiliates','earnings',
-                           'pipelines','pipeline_runs','images','publish_queue','audit_logs','kg_edges']
+                           'pipelines','pipeline_runs','images','publish_queue','audit_logs','kg_edges','roadmap_items']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists own_rows on %I', t);

@@ -10,6 +10,7 @@ import type { Pipeline, PipelineDef, PipelineRun } from "@/lib/types";
 import { PipelineCard, StageDot } from "@/components/PipelineCard";
 import { Badge, Button, Card, ErrorNote, Field, Input, Loading, PageHeader, Textarea } from "@/components/ui";
 import { PublishQueue } from "./PublishQueue";
+import { RoadmapBoard } from "@/components/RoadmapBoard";
 import { RunView } from "./RunView";
 
 interface ListResponse {
@@ -45,6 +46,7 @@ function Overview() {
         ))}
       </div>
       {pick && <NewRun pipeline={pick} onClose={() => setPick(null)} />}
+      <RoadmapBoard />
       <CustomBuilder />
       {runs.length > 0 && (
         <section className="mt-6 space-y-2">

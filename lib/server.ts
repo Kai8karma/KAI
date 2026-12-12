@@ -1,8 +1,8 @@
 import "server-only";
 import type { Db } from "./db";
 import { HttpError } from "./api";
-import { sessionCode } from "./council";
-import type { CouncilSession, SessionDetail, User } from "./types";
+import { PROMPT_VERSION, sessionCode } from "./council";
+import type { CouncilSession, Goal, SessionDetail, User } from "./types";
 
 const byCreated = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
 
@@ -31,4 +31,26 @@ export async function nextSessionCode(db: Db): Promise<string> {
 
 export async function profile(db: Db): Promise<User | null> {
   return (await db.list("users"))[0] ?? null;
+}
+
+/** One place that creates a Council session (Ask form and Roadmap pipeline). */
+export async function createSession(db: Db, input: { question: string; link?: string | null; goal: Goal; master_context_id?: string | null; repo?: string | null; tier?: "standard" | "max" }): Promise<CouncilSession> {
+  let mcId = input.master_context_id ?? null;
+  if (mcId && !(await db.get("vault_items", mcId))) throw new HttpError(400, "BAD_CONTEXT", "Master context not found.");
+  if (input.master_context_id === undefined) mcId = (await db.list("vault_items", { type: "master_context" }))[0]?.id ?? null;
+  return db.insert("council_sessions", {
+    code: await nextSessionCode(db),
+    question: input.question,
+    link: input.link ?? null,
+    goal: input.goal,
+    master_context_id: mcId,
+    prompt_version: PROMPT_VERSION,
+    status: "open",
+    final_answer: null,
+    draft_final: null,
+    repo: input.repo ?? null,
+    tier: input.tier ?? "standard",
+    dissent_log: "",
+    finalized_at: null,
+  });
 }

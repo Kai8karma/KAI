@@ -40,6 +40,16 @@ Ask (+ repo, Standard/Max)
 
 PRs opened by the Actions token do not trigger other workflows; push a commit or re-run checks before merging.
 
+## Roadmap pipeline (Pipelines → D · Roadmap)
+
+1. Enter a repo and **Import**: `ROADMAP.md` bullets become items (phase, title, detail). Re-import only adds new items.
+2. Items about money, people or partners (sponsors, bounties, ₹/$ amounts, hiring, legal) are **human · plan only**;
+   everything else is **code → draft PR**.
+3. **Check progress** (also runs when the board opens) reads each item's Council and the agent's PRs
+   (`KAI agent: COUNCIL-…`): open PR → *In review*, merged → *Done*. When nothing is in Council or building,
+   the next to-do item's Council is opened. It spends money only when you open it and auto mode runs.
+4. Per item you still finalize the plan and merge the PR; *Mark done* closes human items.
+
 ## RSI: how KAI improves itself
 
 - **Data loop:** after a decision plays out, mark it *Worked* or *Didn't*. A seat is right if it agreed

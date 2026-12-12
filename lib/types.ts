@@ -275,6 +275,7 @@ export interface Tables {
   publish_queue: QueueItem;
   audit_logs: AuditLog;
   kg_edges: KgEdge;
+  roadmap_items: RoadmapItem;
 }
 
 export interface KgEdge {
@@ -286,6 +287,21 @@ export interface KgEdge {
   dst: string;
   session_id: string;
   created_at: string;
+}
+
+export interface RoadmapItem {
+  id: string;
+  repo: string;
+  phase: string;
+  title: string;
+  detail: string;
+  kind: "code" | "human";
+  status: "todo" | "council" | "building" | "review" | "done";
+  position: number;
+  session_id: string | null;
+  pr_url: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export type TableName = keyof Tables;
