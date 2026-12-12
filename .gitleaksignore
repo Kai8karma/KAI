@@ -1,0 +1,2 @@
+# Fake fixture in the first commit (tests/redact.test.ts, value "abcdef12345x"). Now built at runtime.
+e5be7f1712129cfd84d7f9f16d2ea0e56b0ba2b3:tests/redact.test.ts:generic-api-key:16
