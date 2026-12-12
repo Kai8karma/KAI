@@ -70,3 +70,17 @@ test("seatScores rewards agreeing with what worked and dissenting from what fail
   assert.deepEqual(rankByScore(["grok", "gemini", "claude"], (x) => x, s), ["claude", "gemini", "grok"]);
   assert.deepEqual(rankByScore(["grok", "claude"], (x) => x, null), ["grok", "claude"]);
 });
+
+import { cosine, mergeRecall } from "../lib/graph.ts";
+
+test("mergeRecall finds a differently-worded decision by meaning, keeps keyword hits", () => {
+  const fin = (id: string, emb: number[] | null) => session({ id, embedding: emb, final_answer: { title: id, summary: "", risks: "", next_steps: "", sources: [] } });
+  const a = fin("shunya", [1, 0, 0]);
+  const b = fin("pricing", [0, 1, 0]);
+  const c = fin("keyword-only", null);
+  assert.ok(Math.abs(cosine([1, 0], [1, 0]) - 1) < 1e-9);
+  const kw = [{ session: c, score: 2, shared: ["zero"] }];
+  const r = mergeRecall(kw, [0.9, 0.1, 0], [a, b, c]);
+  assert.deepEqual(r.map((x) => x.session.id), ["shunya", "keyword-only"]);
+  assert.deepEqual(mergeRecall(kw, null, [a, b, c]).map((x) => x.session.id), ["keyword-only"]);
+});

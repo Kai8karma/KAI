@@ -8,7 +8,9 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Workers AI (free daily allowance): multilingual embeddings for memory recall.
+  "ai": { "binding": "AI" }
   // Set secrets with: npx wrangler secret put OPENROUTER_API_KEY (etc.)
   // NEXT_PUBLIC_* vars must be present at build time (.env.local or CI env).
 }

@@ -49,8 +49,8 @@ export function routeAsk(input: { question: string; link?: string | null; goal: 
     reason = "Social: Grok for live signal, ChatGPT and Claude for drafts.";
   } else if (has(q, /\b(ui|ux|design|image|logo|infographic|mockup|screen|visual|layout)\b/)) {
     kind = "visual";
-    wanted = ["gemini", "chatgpt", "claude"];
-    reason = "Visual: multimodal seats first.";
+    wanted = ["gemini", "chatgpt", "vision"];
+    reason = "Visual: multimodal seats first, plus a free vision model.";
   } else {
     kind = "general";
     wanted = ["claude", "gemini", "openrouter"];

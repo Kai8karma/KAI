@@ -1,7 +1,8 @@
 import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
 import { buildDissentLog, FinalizeSchema, MIN_MODELS_FOR_VOTE } from "@/lib/council";
 import { assertOpen, sessionDetail } from "@/lib/server";
-import { buildEdges } from "@/lib/graph";
+import { buildEdges, decisionText } from "@/lib/graph";
+import { embed } from "@/lib/embed";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,9 @@ export const POST = handle(async (req: Request) => {
   // Knowledge graph: the decision joins memory (topics, sources, repo, seat votes) for future recall.
   const edges = body.outcome === "final" ? buildEdges(row, cards) : [];
   for (const e of edges) await db.insert("kg_edges", e);
+  // Meaning-based memory (Workers AI). Fails soft: keyword recall still works without it.
+  const vec = body.outcome === "final" ? (await embed([decisionText(row)]))?.[0] : undefined;
+  if (vec) await db.update("council_sessions", row.id, { embedding: vec });
   await audit("council.finalize", {
     session_id: session.id,
     code: session.code,
@@ -37,6 +41,7 @@ export const POST = handle(async (req: Request) => {
     votes: Object.fromEntries(cards.map((c) => [c.model, c.vote])),
     dissents: cards.filter((c) => c.vote === "Dissent").length,
     kg_edges: edges.length,
+    embedded: Boolean(vec),
     at: finalized_at,
   });
   return ok(row);

@@ -72,3 +72,39 @@ export function memoryBlock(related: ReturnType<typeof relatedDecisions>): strin
   });
   return `## Prior Council decisions (KAI memory)\n${lines.join("\n")}`;
 }
+
+export function cosine(a: number[], b: number[]): number {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const x = a[i] ?? 0, y = b[i] ?? 0;
+    dot += x * y;
+    na += x * x;
+    nb += y * y;
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+/** Text that represents a decision in memory. */
+export const decisionText = (s: Pick<CouncilSession, "question" | "final_answer">) => `${s.question}\n${s.final_answer?.title ?? ""}\n${s.final_answer?.summary ?? ""}`.slice(0, 4000);
+
+/**
+ * Recall = keyword/repo matches ∪ meaning matches (cosine ≥ minCos). Meaning wins ties, so a decision worded
+ * differently ("zero" vs "shunya") is still found. Without embeddings this is plain keyword recall.
+ */
+export function mergeRecall(keyword: ReturnType<typeof relatedDecisions>, queryVec: number[] | null, sessions: CouncilSession[], k = 3, minCos = 0.55): ReturnType<typeof relatedDecisions> {
+  const by = new Map(keyword.map((r) => [r.session.id, { ...r, cos: 0 }]));
+  if (queryVec) {
+    for (const s of sessions) {
+      if (s.status !== "finalized" || !s.final_answer || !s.embedding?.length) continue;
+      const c = cosine(queryVec, s.embedding);
+      if (c < minCos) continue;
+      const cur = by.get(s.id) ?? { session: s, score: 0, shared: [], cos: 0 };
+      cur.cos = c;
+      by.set(s.id, cur);
+    }
+  }
+  return [...by.values()]
+    .sort((a, b) => b.cos + b.score / 10 - (a.cos + a.score / 10))
+    .slice(0, k)
+    .map(({ session, score, shared }) => ({ session, score, shared }));
+}

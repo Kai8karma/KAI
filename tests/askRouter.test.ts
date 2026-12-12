@@ -28,7 +28,7 @@ test("fact-check → DeepSeek, Claude, Grok", () => {
 });
 
 test("paid seats need a live Mesh row; free seats always available", () => {
-  assert.deepEqual(availableSeats([sub("Claude Pro")]).sort(), ["claude", "deepseek", "grok", "openrouter"]);
+  assert.deepEqual(availableSeats([sub("Claude Pro")]).sort(), ["claude", "deepseek", "gemma", "grok", "openrouter", "vision"]);
   assert.ok(!availableSeats([sub("ChatGPT Go", "Cancelled")]).includes("chatgpt"));
   const r = routeAsk({ question: "Write a LinkedIn hook", goal: "Repurpose", subs: [sub("Claude Pro")] });
   assert.ok(!r.seats.includes("chatgpt"));
@@ -46,5 +46,5 @@ test("private data → free seats dropped, still >= 2 seats", () => {
 test("keypad order puts suggestions first and keeps all 6", () => {
   const o = orderSeats(["grok", "claude"]);
   assert.deepEqual(o.slice(0, 2), ["grok", "claude"]);
-  assert.equal(new Set(o).size, 6);
+  assert.equal(new Set(o).size, 8);
 });

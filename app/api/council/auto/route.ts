@@ -1,7 +1,11 @@
 import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
 import { AUTO_MAX_TOKENS, AutoSchema, buildCouncilPrompt, buildSynthPrompt, MODELS, parseModelOutput, parseSynth, seatModel, SYNTH_MODEL, SYNTH_MODEL_MAX } from "@/lib/council";
 import { fetchRepoSnapshot } from "@/lib/github";
-import { memoryBlock, relatedDecisions } from "@/lib/graph";
+import { decisionText, memoryBlock, mergeRecall, relatedDecisions } from "@/lib/graph";
+import { embed } from "@/lib/embed";
+import { chooseTools, formatEvidence, formatSourceCheck, searchQuery } from "@/lib/evidence";
+import { checkSources, gatherEvidence } from "@/lib/tools";
+import { routeAsk } from "@/lib/askRouter";
 import { formatRepoContext } from "@/lib/repo";
 import { callOpenRouter, errorText } from "@/lib/openrouter";
 import { redactForFreeTier } from "@/lib/redact";
@@ -24,8 +28,17 @@ export const POST = handle(async (req: Request) => {
   const mc = session.master_context_id ? await db.get("vault_items", session.master_context_id) : null;
   const tier = session.tier ?? "standard";
   // Knowledge graph recall: related past decisions (with outcomes) go into the prompt.
-  const [edges, sessions] = await Promise.all([db.list("kg_edges"), db.list("council_sessions")]);
-  const memory = memoryBlock(relatedDecisions({ question: session.question, repo: session.repo }, edges, sessions.filter((x) => x.id !== session.id)));
+  const [edges, allSessions] = await Promise.all([db.list("kg_edges"), db.list("council_sessions")]);
+  const sessions = allSessions.filter((x) => x.id !== session.id);
+  // Meaning recall: embed the question, plus up to 10 older decisions that predate embeddings (backfill).
+  const missing = sessions.filter((x) => x.status === "finalized" && x.final_answer && !x.embedding?.length).slice(0, 10);
+  const vecs = await embed([session.question, ...missing.map(decisionText)]);
+  if (vecs) for (const [i, m] of missing.entries()) if (vecs[i + 1]) { m.embedding = vecs[i + 1]; await db.update("council_sessions", m.id, { embedding: vecs[i + 1] }); }
+  const memory = memoryBlock(mergeRecall(relatedDecisions({ question: session.question, repo: session.repo }, edges, sessions), vecs?.[0] ?? null, sessions));
+  // Free research tools (Wikipedia, OpenAlex, Crossref, arXiv), chosen by the kind of question.
+  const kind = routeAsk({ question: session.question, link: session.link, goal: session.goal, subs: null }).kind;
+  const tools = chooseTools({ kind, goal: session.goal, question: session.question });
+  const evidence = await gatherEvidence(tools, searchQuery(session.question));
   let repoContext: string | null = null;
   let repoError: string | undefined;
   if (session.repo) {
@@ -35,7 +48,7 @@ export const POST = handle(async (req: Request) => {
       repoError = errorText(e);
     }
   }
-  const redaction = redactForFreeTier(buildCouncilPrompt({ question: session.question, link: session.link, goal: session.goal, masterContext: mc?.content ?? null, repo: session.repo, repoContext, memory }));
+  const redaction = redactForFreeTier(buildCouncilPrompt({ question: session.question, link: session.link, goal: session.goal, masterContext: mc?.content ?? null, repo: session.repo, repoContext, memory: [memory, formatEvidence(evidence.items)].filter(Boolean).join("\n\n") || null }));
   const seats = [...new Set(body.seats)];
   const settled = await Promise.allSettled(seats.map((s) => callOpenRouter(key, seatModel(s, tier), redaction.text, AUTO_MAX_TOKENS)));
 
@@ -69,7 +82,8 @@ export const POST = handle(async (req: Request) => {
   let synth: { ok: boolean; error?: string; votes?: number } = { ok: false, error: "Needs at least 2 answers" };
   if (cards.length >= 2) {
     try {
-      const prompt = redactForFreeTier(buildSynthPrompt(session.question, cards)).text;
+      const sourceCheck = formatSourceCheck(await checkSources(cards.flatMap((c) => c.sources)));
+      const prompt = redactForFreeTier([buildSynthPrompt(session.question, cards), sourceCheck].filter(Boolean).join("\n\n")).text;
       const r = await callOpenRouter(key, tier === "max" ? SYNTH_MODEL_MAX : SYNTH_MODEL, prompt, 2000);
       cost += r.cost;
       const parsed = parseSynth(r.text, cards.map((c) => c.id));
@@ -90,6 +104,6 @@ export const POST = handle(async (req: Request) => {
   }
 
   const cost_usd = Math.round(cost * 10000) / 10000;
-  await audit("council.auto", { session_id: session.id, seats, tier, models: seats.map((s) => seatModel(s, tier)), repo: session.repo ?? undefined, repo_error: repoError, memory: Boolean(memory), ok: results.filter((r) => r.ok).length, synth: synth.ok, cost_usd, redacted: redaction.count });
-  return ok({ results, synth, cost_usd, tier, memory: Boolean(memory), repo: session.repo ? { ok: Boolean(repoContext), error: repoError } : null, redaction: { count: redaction.count } });
+  await audit("council.auto", { session_id: session.id, seats, tier, models: seats.map((s) => seatModel(s, tier)), repo: session.repo ?? undefined, repo_error: repoError, memory: Boolean(memory), semantic: Boolean(vecs), tools: evidence.used, ok: results.filter((r) => r.ok).length, synth: synth.ok, cost_usd, redacted: redaction.count });
+  return ok({ results, synth, cost_usd, tier, memory: Boolean(memory), semantic: Boolean(vecs), tools: evidence.used, repo: session.repo ? { ok: Boolean(repoContext), error: repoError } : null, redaction: { count: redaction.count } });
 });

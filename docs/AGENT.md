@@ -58,9 +58,21 @@ PRs opened by the Actions token do not trigger other workflows; push a commit or
 - **Code loop:** KAI's own repo has the agent workflow. Ask "what should KAI improve next?" with repo
   `Kai8karma/KAI`; the finalized plan becomes a draft PR against KAI itself. CI and your review gate it.
 
+## Free tools
+
+| Tool | What it adds | Key |
+|---|---|---|
+| Wikipedia (REST search) | background + entity facts | none |
+| OpenAlex, Crossref, arXiv | scholarly papers, DOIs, preprints for claims/research/math questions | none (`OPENALEX_API_KEY`, free, avoids OpenAlex rate limits) |
+| Internet Archive (Wayback) | checks cited links have an archived copy before the synthesizer weighs them | none |
+| Gemma 4 31B, Nemotron 3.5 Super VL | two more $0 seats (VL reads images) | OpenRouter key |
+| Workers AI `@cf/baai/bge-m3` | multilingual embeddings: memory recalls decisions by meaning, not just keywords | `ai` binding in wrangler.jsonc, free daily allowance |
+
+Tools run in parallel, time-boxed to 8s, and fail soft; the council reports which ones answered.
+
 ## Limits (honest)
 
 - KAI itself never runs code; GitHub Actions does.
 - Consumer Ultra/Pro plans can't be used from KAI's server. The one sanctioned bridge is
   `CLAUDE_CODE_OAUTH_TOKEN` inside GitHub Actions. Max tier uses the same flagship models via API.
-- Memory recall is keyword-based (no embeddings yet). Cheap and explainable; misses synonyms.
+- Meaning recall needs Workers AI (Cloudflare deploys). Demo/Vercel fall back to keyword recall.

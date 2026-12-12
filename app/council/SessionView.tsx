@@ -381,6 +381,8 @@ type AutoResult = {
   synth: { ok: boolean; error?: string; votes?: number };
   cost_usd: number;
   memory: boolean;
+  semantic: boolean;
+  tools: Array<{ tool: string; ok: boolean; n: number; error?: string }>;
   repo: { ok: boolean; error?: string } | null;
   redaction: { count: number };
 };
@@ -453,7 +455,12 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
             {res.synth.ok ? `✓ Draft written, ${res.synth.votes ?? 0} votes suggested. Review below, change any vote, then Finalize.` : `✕ Draft: ${res.synth.error}`}
           </li>
           {res.repo && <li className={res.repo.ok ? "text-muted" : "text-dissent"}>{res.repo.ok ? "Repo context included." : `Repo context skipped: ${res.repo.error}`}</li>}
-          {res.memory && <li className="text-muted">Related past decisions included from memory.</li>}
+          {res.memory && <li className="text-muted">Related past decisions included from memory{res.semantic ? " (matched by meaning)" : ""}.</li>}
+          {res.tools.length > 0 && (
+            <li className="text-muted">
+              Research: {res.tools.map((t) => (t.ok ? `${t.tool} ${t.n}` : `${t.tool} ✕ ${t.error}`)).join(" · ")}
+            </li>
+          )}
           {res.redaction.count > 0 && <li className="text-muted">{res.redaction.count} private item(s) redacted before sending.</li>}
         </ul>
       ) : (

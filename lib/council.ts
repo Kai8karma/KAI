@@ -13,6 +13,8 @@ export const MODELS = [
   { id: "deepseek", label: "DeepSeek", model: "deepseek", freeTier: true },
   { id: "grok", label: "Grok", model: "grok", freeTier: true },
   { id: "openrouter", label: "OpenRouter Free", model: "openrouter-free", freeTier: true },
+  { id: "gemma", label: "Gemma", model: "gemma-free", freeTier: true },
+  { id: "vision", label: "Nemotron VL", model: "nemotron-vl-free", freeTier: true },
 ] as const;
 
 export type SeatKey = (typeof MODELS)[number]["id"];
@@ -29,6 +31,8 @@ export const SEAT_API_MODELS: Record<SeatKey, string> = {
   deepseek: "deepseek/deepseek-v4.1-flash",
   grok: "x-ai/grok-4.7",
   openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free",
+  gemma: "google/gemma-4-31b-it:free",
+  vision: "nvidia/nemotron-3.5-super-vl:free",
 };
 export const SYNTH_MODEL = "anthropic/claude-sonnet-5.5";
 
@@ -40,6 +44,8 @@ export const SEAT_API_MODELS_MAX: Record<SeatKey, string> = {
   deepseek: "deepseek/deepseek-v4-pro-0813",
   grok: "x-ai/grok-4.7",
   openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free",
+  gemma: "google/gemma-4-31b-it:free",
+  vision: "nvidia/nemotron-3.5-super-vl:free",
 };
 export const SYNTH_MODEL_MAX = "anthropic/claude-opus-5.5";
 export const TIERS = ["standard", "max"] as const;

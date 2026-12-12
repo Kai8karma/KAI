@@ -81,6 +81,8 @@ export interface CouncilSession {
   outcome?: "worked" | "failed" | null;
   /** Last agent dispatch for this decision. */
   agent_run?: { status: "dispatched"; at: string; url: string } | null;
+  /** Workers AI embedding of question + final answer (bge-m3, 1024-d), for recall by meaning. */
+  embedding?: number[] | null;
   dissent_log: string;
   created_at: string;
   finalized_at: string | null;

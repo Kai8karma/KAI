@@ -79,6 +79,7 @@ create table if not exists council_sessions (
   tier text not null default 'standard' check (tier in ('standard','max')),
   outcome text check (outcome in ('worked','failed')),  -- RSI: set after the fact
   agent_run jsonb,             -- last agent dispatch { status, at, url }
+  embedding real[],            -- Workers AI bge-m3 vector of question + final answer (memory recall)
   dissent_log text not null default '',
   created_at timestamptz not null default now(),
   finalized_at timestamptz
@@ -88,6 +89,7 @@ alter table council_sessions add column if not exists repo text;
 alter table council_sessions add column if not exists tier text not null default 'standard' check (tier in ('standard','max'));
 alter table council_sessions add column if not exists outcome text check (outcome in ('worked','failed'));
 alter table council_sessions add column if not exists agent_run jsonb;
+alter table council_sessions add column if not exists embedding real[];
 alter table vault_items drop constraint if exists vault_items_council_fk;
 alter table vault_items add constraint vault_items_council_fk foreign key (council_session_id) references council_sessions(id) on delete set null;
 
