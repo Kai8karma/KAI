@@ -75,11 +75,19 @@ create table if not exists council_sessions (
   status text not null default 'open' check (status in ('open','finalized','no_consensus')),
   final_answer jsonb,          -- { title, summary, risks, next_steps, sources[] }
   draft_final jsonb,           -- auto mode: synthesizer draft, human still finalizes
+  repo text,                   -- target GitHub repo owner/name
+  tier text not null default 'standard' check (tier in ('standard','max')),
+  outcome text check (outcome in ('worked','failed')),  -- RSI: set after the fact
+  agent_run jsonb,             -- last agent dispatch { status, at, url }
   dissent_log text not null default '',
   created_at timestamptz not null default now(),
   finalized_at timestamptz
 );
 alter table council_sessions add column if not exists draft_final jsonb;
+alter table council_sessions add column if not exists repo text;
+alter table council_sessions add column if not exists tier text not null default 'standard' check (tier in ('standard','max'));
+alter table council_sessions add column if not exists outcome text check (outcome in ('worked','failed'));
+alter table council_sessions add column if not exists agent_run jsonb;
 alter table vault_items drop constraint if exists vault_items_council_fk;
 alter table vault_items add constraint vault_items_council_fk foreign key (council_session_id) references council_sessions(id) on delete set null;
 
@@ -198,6 +206,21 @@ create table if not exists audit_logs (
 );
 create unique index if not exists audit_logs_one_seed on audit_logs(user_id) where action = 'seed';
 
+-- Knowledge graph: decision ↔ topic / source / repo / seat edges, written on finalize, read for recall.
+create table if not exists kg_edges (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  src_kind text not null,
+  src text not null,
+  rel text not null,
+  dst_kind text not null,
+  dst text not null,
+  session_id uuid not null references council_sessions(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index if not exists kg_edges_dst_idx on kg_edges(dst);
+create index if not exists kg_edges_session_idx on kg_edges(session_id);
+
 -- ---------- Row Level Security ----------
 alter table users enable row level security;
 drop policy if exists own_profile on users;
@@ -207,7 +230,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['subscriptions','vault_items','council_sessions','council_cards','affiliates','earnings',
-                           'pipelines','pipeline_runs','images','publish_queue','audit_logs']
+                           'pipelines','pipeline_runs','images','publish_queue','audit_logs','kg_edges']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists own_rows on %I', t);

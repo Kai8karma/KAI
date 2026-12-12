@@ -1,0 +1,56 @@
+# KAI as a superagent
+
+KAI decides with a Council, remembers what it decided, learns which models are right, and hands
+finalized plans to a coding agent that opens **draft** PRs. You approve at two points: you finalize
+the decision, and you merge the PR. Nothing posts, pays, or merges by itself.
+
+```
+Ask (+ repo, Standard/Max)
+  → seats answer in parallel (OpenRouter)      ← repo context: README, files, issues, commits
+                                               ← memory: related past decisions + their outcomes
+  → synthesizer drafts the answer, suggests votes
+  → YOU finalize                               → knowledge graph (topics, sources, repo, seat votes)
+  → "Send to agent" → repo's kai-agent workflow → Claude Code → draft PR → YOU merge
+  → later: "Did it work?"                      → seat scores → router asks proven seats first
+```
+
+## Pieces
+
+| Piece | Where | Needs |
+|---|---|---|
+| Auto council | `app/api/council/auto` | `OPENROUTER_API_KEY` (Cloudflare secret) |
+| Max tier | `SEAT_API_MODELS_MAX` in `lib/council.ts` | same key; ~10× cost |
+| Repo context | `lib/github.ts`, `lib/repo.ts` | nothing for public repos; `KAI_GITHUB_TOKEN` for private |
+| Knowledge graph | `lib/graph.ts`, table `kg_edges` | — (written on finalize) |
+| RSI data loop | `lib/calibration.ts`, `/api/council/outcome` | you marking outcomes |
+| Executor | `/api/agent/dispatch` → `templates/kai-agent.yml` | `KAI_GITHUB_TOKEN` + workflow + Claude secret in the target repo |
+| RSI code loop | `.github/workflows/kai-agent.yml` in this repo | ask a Council with repo `Kai8karma/KAI` |
+
+## Set up the agent on a repo
+
+1. **KAI side (once):** create a fine-grained GitHub token limited to the repos KAI may act on,
+   with *Actions: read & write*, *Contents: read*, *Issues: read*, *Metadata: read*. Then:
+   `npx wrangler secret put KAI_GITHUB_TOKEN`
+2. **Each target repo:**
+   - copy `templates/kai-agent.yml` to `.github/workflows/kai-agent.yml`;
+   - add secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, uses your Claude Pro/Max plan)
+     or `ANTHROPIC_API_KEY`;
+   - Settings → Actions → General → enable *Allow GitHub Actions to create and approve pull requests*.
+3. Ask a Council with that repo, finalize, tap **Send to agent → draft PR**.
+
+PRs opened by the Actions token do not trigger other workflows; push a commit or re-run checks before merging.
+
+## RSI: how KAI improves itself
+
+- **Data loop:** after a decision plays out, mark it *Worked* or *Didn't*. A seat is right if it agreed
+  with what worked or dissented from what failed. Scores are Laplace-smoothed; the ask router puts
+  proven seats first, and failed decisions are recalled as "do not repeat blindly".
+- **Code loop:** KAI's own repo has the agent workflow. Ask "what should KAI improve next?" with repo
+  `Kai8karma/KAI`; the finalized plan becomes a draft PR against KAI itself. CI and your review gate it.
+
+## Limits (honest)
+
+- KAI itself never runs code; GitHub Actions does.
+- Consumer Ultra/Pro plans can't be used from KAI's server. The one sanctioned bridge is
+  `CLAUDE_CODE_OAUTH_TOKEN` inside GitHub Actions. Max tier uses the same flagship models via API.
+- Memory recall is keyword-based (no embeddings yet). Cheap and explainable; misses synonyms.

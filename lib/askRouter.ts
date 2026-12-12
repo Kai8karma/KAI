@@ -3,6 +3,7 @@
 import { MODELS } from "./council";
 import { subForModel } from "./mesh";
 import { redactForFreeTier } from "./redact";
+import { rankByScore, type SeatScore } from "./calibration";
 import { classifyLink } from "./router";
 import type { Goal, Subscription } from "./types";
 
@@ -22,7 +23,7 @@ export function availableSeats(subs: Subscription[] | null): SeatId[] {
   return MODELS.filter((m) => m.freeTier || subs === null || Boolean(subForModel(m.model, subs))).map((m) => m.id);
 }
 
-export function routeAsk(input: { question: string; link?: string | null; goal: Goal; subs: Subscription[] | null }): AskRoute {
+export function routeAsk(input: { question: string; link?: string | null; goal: Goal; subs: Subscription[] | null; scores?: Record<string, SeatScore> | null }): AskRoute {
   const q = input.question.toLowerCase();
   const linkType = input.link ? classifyLink(input.link) : null;
   const privateData = redactForFreeTier(input.question).count > 0;
@@ -56,6 +57,8 @@ export function routeAsk(input: { question: string; link?: string | null; goal: 
     reason = "General: two strong seats and one free dissenter.";
   }
 
+  // RSI: within the kind's seats, seats with a proven track record go first.
+  wanted = rankByScore(wanted, (id) => MODELS.find((m) => m.id === id)?.model ?? id, input.scores);
   const pool = availableSeats(input.subs);
   const free = new Set<SeatId>(MODELS.filter((m) => m.freeTier).map((m) => m.id));
   let seats = wanted.filter((s) => pool.includes(s) && !(privateData && free.has(s)));

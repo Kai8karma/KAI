@@ -1,6 +1,7 @@
 import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
 import { buildDissentLog, FinalizeSchema, MIN_MODELS_FOR_VOTE } from "@/lib/council";
 import { assertOpen, sessionDetail } from "@/lib/server";
+import { buildEdges } from "@/lib/graph";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,9 @@ export const POST = handle(async (req: Request) => {
     dissent_log,
     finalized_at,
   });
+  // Knowledge graph: the decision joins memory (topics, sources, repo, seat votes) for future recall.
+  const edges = body.outcome === "final" ? buildEdges(row, cards) : [];
+  for (const e of edges) await db.insert("kg_edges", e);
   await audit("council.finalize", {
     session_id: session.id,
     code: session.code,
@@ -32,6 +36,7 @@ export const POST = handle(async (req: Request) => {
     models: cards.map((c) => c.model),
     votes: Object.fromEntries(cards.map((c) => [c.model, c.vote])),
     dissents: cards.filter((c) => c.vote === "Dissent").length,
+    kg_edges: edges.length,
     at: finalized_at,
   });
   return ok(row);

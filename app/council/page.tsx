@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Loading, PageHeader } from "@/components/ui";
 import { AskForm, SessionList } from "./Ask";
 import { SessionView } from "./SessionView";
+import { MemoryPanel } from "@/components/Superagent";
 
 function Inner() {
   const id = useSearchParams().get("id");
@@ -13,6 +14,7 @@ function Inner() {
     <>
       <PageHeader title="Council" sub="Ask once. Every model answers. You vote. You decide." />
       <AskForm />
+      <MemoryPanel />
       <SessionList />
     </>
   );

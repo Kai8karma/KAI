@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/client";
 import { routeAsk } from "@/lib/askRouter";
 import { GOALS, MODELS } from "@/lib/council";
-import { useMesh } from "@/lib/hooks";
+import { useConfig, useMesh, useSeatScores } from "@/lib/hooks";
+import { parseRepo } from "@/lib/repo";
 import { drafts, queue } from "@/lib/offline";
 import { routeLink } from "@/lib/router";
 import { useUi } from "@/lib/store";
@@ -23,6 +24,8 @@ export function AskForm() {
   const [question, setQuestion] = useState("");
   const [link, setLink] = useState("");
   const [goal, setGoal] = useState<Goal>("Research");
+  const [repo, setRepo] = useState("");
+  const [tier, setTier] = useState<"standard" | "max">("standard");
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -55,12 +58,17 @@ export function AskForm() {
   const validLink = /^https?:\/\/\S+$/.test(link.trim());
   const route = validLink ? routeLink(link.trim()) : null;
   const subs = useMesh().data?.subscriptions ?? null;
-  const ask = question.trim().length > 8 ? routeAsk({ question, link: validLink ? link.trim() : null, goal, subs }) : null;
+  const cfg = useConfig();
+  const scores = useSeatScores();
+  const auto = Boolean(cfg.data?.fanout_enabled);
+  const ask = question.trim().length > 8 ? routeAsk({ question, link: validLink ? link.trim() : null, goal, subs: auto ? null : subs, scores }) : null;
+  const repoParsed = parseRepo(repo);
 
   const submit = async () => {
     setErr(null);
-    const body = { question: question.trim(), link: validLink ? link.trim() : null, goal };
+    const body = { question: question.trim(), link: validLink ? link.trim() : null, goal, repo: repoParsed, tier };
     if (!body.question) return setErr(new Error("Ask a question first."));
+    if (repo.trim() && !repoParsed) return setErr(new Error("Repo must be owner/name or a github.com link."));
     if (link.trim() && !validLink) return setErr(new Error("Link must start with https://"));
     setBusy(true);
     try {
@@ -75,6 +83,7 @@ export function AskForm() {
       await drafts.clear(DRAFT);
       setQuestion("");
       setLink("");
+      setRepo("");
       setSavedAt(null);
     } catch (e) {
       setErr(e);
@@ -119,6 +128,19 @@ export function AskForm() {
               className={`min-h-[40px] rounded-lg text-xs font-semibold ${goal === g ? "bg-card text-fg shadow-sm" : "text-muted"}`}
             >
               {g}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <Field label="GitHub repo (optional)" hint="owner/name or link. Seats read its README, files, issues and commits; a finalized plan can go to the agent as a draft PR.">
+        <Input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="Kai8karma/KAI" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      </Field>
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Models</legend>
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-well p-1">
+          {(["standard", "max"] as const).map((t) => (
+            <button key={t} type="button" aria-pressed={tier === t} onClick={() => setTier(t)} className={`min-h-[40px] rounded-lg text-xs font-semibold ${tier === t ? "bg-card text-fg shadow-sm" : "text-muted"}`}>
+              {t === "standard" ? "Standard · ~$0.04" : "Max · flagship ~$0.40"}
             </button>
           ))}
         </div>

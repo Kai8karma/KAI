@@ -1,0 +1,99 @@
+# KAI agent: turns a finalized KAI Council plan into a DRAFT pull request.
+# Install: copy to .github/workflows/kai-agent.yml in the target repo, then add ONE secret:
+#   CLAUDE_CODE_OAUTH_TOKEN  (run `claude setup-token` — uses your Claude Pro/Max plan), or
+#   ANTHROPIC_API_KEY        (pay per token).
+# Also: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+# Started only by workflow_dispatch from KAI (needs a token with Actions: write). Never merges.
+name: KAI agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Finalized Council plan (markdown)"
+        required: true
+        type: string
+      session:
+        description: "Council session code, e.g. COUNCIL-2026-12-12-001"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: kai-agent
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+      SESSION: ${{ inputs.session }}
+    steps:
+      - name: Check session code
+        run: |
+          [[ "$SESSION" =~ ^COUNCIL-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$ ]] || { echo "Bad session code"; exit 1; }
+
+      - uses: actions/checkout@v4
+
+      - name: Claude Code (subscription)
+        if: env.HAS_OAUTH == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            You are the KAI agent. A KAI Council of AI models debated and a human finalized the plan below.
+            Implement it in this repository with the smallest correct change.
+            - Read the README and existing code first; match the project's style.
+            - Install dependencies and run the project's tests/lint if they exist; fix what you break.
+            - Do NOT commit, push, or open a PR yourself: leave changes in the working tree. A later step opens a draft PR.
+            - If the plan is unsafe, unclear, or already done, change nothing and explain why in KAI_AGENT_NOTES.md.
+            - Write a short summary of what you changed and how you verified it to KAI_AGENT_NOTES.md.
+
+            Council plan:
+            ${{ inputs.task }}
+          claude_args: >-
+            --max-turns 60
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm *),Bash(npx *),Bash(pnpm *),Bash(yarn *),Bash(node *),Bash(python *),Bash(python3 *),Bash(pip *),Bash(pytest *),Bash(git status*),Bash(git diff*),Bash(ls *)"
+
+      - name: Claude Code (API key)
+        if: env.HAS_OAUTH != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are the KAI agent. A KAI Council of AI models debated and a human finalized the plan below.
+            Implement it in this repository with the smallest correct change.
+            - Read the README and existing code first; match the project's style.
+            - Install dependencies and run the project's tests/lint if they exist; fix what you break.
+            - Do NOT commit, push, or open a PR yourself: leave changes in the working tree. A later step opens a draft PR.
+            - If the plan is unsafe, unclear, or already done, change nothing and explain why in KAI_AGENT_NOTES.md.
+            - Write a short summary of what you changed and how you verified it to KAI_AGENT_NOTES.md.
+
+            Council plan:
+            ${{ inputs.task }}
+          claude_args: >-
+            --max-turns 60
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm *),Bash(npx *),Bash(pnpm *),Bash(yarn *),Bash(node *),Bash(python *),Bash(python3 *),Bash(pip *),Bash(pytest *),Bash(git status*),Bash(git diff*),Bash(ls *)"
+
+      - name: Open draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(cat KAI_AGENT_NOTES.md 2>/dev/null || echo 'No notes written.')"
+          rm -f KAI_AGENT_NOTES.md
+          if [ -z "$(git status --porcelain)" ]; then echo "No changes — nothing to propose."; echo "$notes"; exit 0; fi
+          branch="kai/${SESSION,,}-${GITHUB_RUN_ID}"
+          git config user.name "kai-agent"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -A
+          git commit -q -m "KAI agent: $SESSION"
+          git push -q origin "$branch"
+          printf '%s\n\n%s\n\n---\nPlan from KAI Council %s. Draft: review, run CI (push a commit or re-run checks — PRs opened by Actions do not trigger CI), then merge yourself.\nRun: %s/%s/actions/runs/%s\n' \
+            "## What the agent did" "$notes" "$SESSION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > pr-body.md
+          gh pr create --draft --title "KAI agent: $SESSION" --body-file pr-body.md --head "$branch"

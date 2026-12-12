@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/client";
-import { buildCouncilPrompt, MODELS, SEAT_API_MODELS } from "@/lib/council";
-import { useConfig, useMesh, useVault } from "@/lib/hooks";
+import { buildCouncilPrompt, MODELS, seatModel } from "@/lib/council";
+import { useConfig, useMesh, useSeatScores, useVault } from "@/lib/hooks";
 import { orderSeats, routeAsk, type SeatId } from "@/lib/askRouter";
 import { describeRedaction, redactForFreeTier } from "@/lib/redact";
 import { routeLink } from "@/lib/router";
@@ -12,6 +12,7 @@ import { useUi } from "@/lib/store";
 import type { SessionDetail, VoteType } from "@/lib/types";
 import { CouncilCard } from "@/components/CouncilCard";
 import { DissentLog, FinalEditor, FinalView } from "@/components/FinalAnswer";
+import { AfterDecision } from "@/components/Superagent";
 import { Badge, Button, Card, CopyButton, ErrorNote, Field, Input, Loading, Select, Sheet, Textarea } from "@/components/ui";
 import type React from "react";
 
@@ -25,6 +26,7 @@ export function SessionView({ id }: { id: string }) {
   const subs = useMesh().data?.subscriptions ?? null;
   const cfg = useConfig();
   const auto = Boolean(cfg.data?.fanout_enabled);
+  const scores = useSeatScores();
   const [seat, setSeat] = useState<SeatId | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["council"] });
   const guard = async (p: Promise<unknown>) => {
@@ -43,7 +45,7 @@ export function SessionView({ id }: { id: string }) {
   const mc = vault.data?.items.find((i) => i.id === d.session.master_context_id) ?? null;
   const route = d.session.link ? routeLink(d.session.link) : null;
   // Auto mode reaches every seat through OpenRouter, so no subscription is needed for a seat.
-  const ask = routeAsk({ question: d.session.question, link: d.session.link, goal: d.session.goal, subs: auto ? null : subs });
+  const ask = routeAsk({ question: d.session.question, link: d.session.link, goal: d.session.goal, subs: auto ? null : subs, scores });
   const order = orderSeats(ask.seats);
   const active: SeatId = seat ?? order.find((s) => !d.cards.some((c) => c.model === modelOf(s))) ?? order[0] ?? "claude";
   const known = new Set<string>(MODELS.map((m) => m.model));
@@ -69,6 +71,12 @@ export function SessionView({ id }: { id: string }) {
           <Badge className="border border-line text-fg">{d.session.status.replace("_", " ")}</Badge>
           <Badge className="border border-line text-muted">Goal: {d.session.goal}</Badge>
           {mc && <Badge className="border border-line text-muted">Context: {mc.title}</Badge>}
+          {d.session.repo && (
+            <a href={`https://github.com/${d.session.repo}`} target="_blank" rel="noreferrer" className="inline-flex">
+              <Badge className="border border-line font-mono text-muted">{d.session.repo}</Badge>
+            </a>
+          )}
+          {d.session.tier === "max" && <Badge className="border border-fg text-fg">Max</Badge>}
         </div>
         {route && (
           <p className="mt-2 break-all text-xs text-muted">
@@ -79,7 +87,7 @@ export function SessionView({ id }: { id: string }) {
 
       <Steps detail={d} />
 
-      {!locked && cfg.data && <AutoPanel sessionId={d.session.id} enabled={auto} suggested={ask.seats} cards={d.cards} onDone={() => void refresh()} />}
+      {!locked && cfg.data && <AutoPanel sessionId={d.session.id} tier={d.session.tier ?? "standard"} enabled={auto} suggested={ask.seats} cards={d.cards} onDone={() => void refresh()} />}
 
       {!locked && (
         <section aria-label="Council seats" className="space-y-2">
@@ -119,6 +127,7 @@ export function SessionView({ id }: { id: string }) {
       )}
 
       {locked ? <FinalView detail={d} /> : <FinalEditor key={`${d.cards.map((c) => c.vote).join()}|${d.session.draft_final ? "draft" : ""}`} detail={d} onDone={() => void refresh()} />}
+      {locked && <AfterDecision detail={d} />}
       <DissentLog detail={d} />
     </div>
   );
@@ -367,13 +376,20 @@ function ManualWrap({ auto, label, children }: { auto: boolean; label: string; c
   );
 }
 
-type AutoResult = { results: Array<{ seat: string; ok: boolean; error?: string }>; synth: { ok: boolean; error?: string; votes?: number }; cost_usd: number; redaction: { count: number } };
+type AutoResult = {
+  results: Array<{ seat: string; ok: boolean; error?: string }>;
+  synth: { ok: boolean; error?: string; votes?: number };
+  cost_usd: number;
+  memory: boolean;
+  repo: { ok: boolean; error?: string } | null;
+  redaction: { count: number };
+};
 
 /**
  * Auto mode: ask once → every suggested seat answers server-side → synthesizer drafts the final answer and votes.
  * Runs by itself the first time an empty session opens. You review, change any vote, and finalize.
  */
-function AutoPanel({ sessionId, enabled, suggested, cards, onDone }: { sessionId: string; enabled: boolean; suggested: SeatId[]; cards: CouncilCardRow[]; onDone: () => void }) {
+function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { sessionId: string; tier: "standard" | "max"; enabled: boolean; suggested: SeatId[]; cards: CouncilCardRow[]; onDone: () => void }) {
   const [busy, setBusy] = useState<SeatId[] | null>(null);
   const [res, setRes] = useState<AutoResult | null>(null);
   const [err, setErr] = useState<unknown>(null);
@@ -429,13 +445,15 @@ function AutoPanel({ sessionId, enabled, suggested, cards, onDone }: { sessionId
         <ul className="space-y-0.5 text-xs">
           {res.results.map((r) => (
             <li key={r.seat} className={r.ok ? "text-fg" : "text-dissent"}>
-              {r.ok ? "✓" : "✕"} {labelOf(r.seat as SeatId)} <span className="font-mono text-muted">{SEAT_API_MODELS[r.seat as SeatId]}</span>
+              {r.ok ? "✓" : "✕"} {labelOf(r.seat as SeatId)} <span className="font-mono text-muted">{seatModel(r.seat as SeatId, tier)}</span>
               {r.error ? ` — ${r.error}` : ""}
             </li>
           ))}
           <li className={res.synth.ok ? "text-fg" : "text-dissent"}>
             {res.synth.ok ? `✓ Draft written, ${res.synth.votes ?? 0} votes suggested. Review below, change any vote, then Finalize.` : `✕ Draft: ${res.synth.error}`}
           </li>
+          {res.repo && <li className={res.repo.ok ? "text-muted" : "text-dissent"}>{res.repo.ok ? "Repo context included." : `Repo context skipped: ${res.repo.error}`}</li>}
+          {res.memory && <li className="text-muted">Related past decisions included from memory.</li>}
           {res.redaction.count > 0 && <li className="text-muted">{res.redaction.count} private item(s) redacted before sending.</li>}
         </ul>
       ) : (

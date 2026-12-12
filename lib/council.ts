@@ -31,6 +31,19 @@ export const SEAT_API_MODELS: Record<SeatKey, string> = {
   openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free",
 };
 export const SYNTH_MODEL = "anthropic/claude-sonnet-5.5";
+
+/** Max tier: flagship models (the ones behind the top consumer plans), ~10× the cost of a standard council. */
+export const SEAT_API_MODELS_MAX: Record<SeatKey, string> = {
+  claude: "anthropic/claude-opus-5.5",
+  chatgpt: "openai/gpt-6.3-astra",
+  gemini: "google/gemini-4-argon",
+  deepseek: "deepseek/deepseek-v4-pro-0813",
+  grok: "x-ai/grok-4.7",
+  openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free",
+};
+export const SYNTH_MODEL_MAX = "anthropic/claude-opus-5.5";
+export const TIERS = ["standard", "max"] as const;
+export const seatModel = (seat: SeatKey, tier: "standard" | "max" = "standard") => (tier === "max" ? SEAT_API_MODELS_MAX : SEAT_API_MODELS)[seat];
 /** Hard cap on output tokens per call: bounds the cost of a council. */
 export const AUTO_MAX_TOKENS = 1200;
 
@@ -107,9 +120,11 @@ export function sessionCode(date: Date, seq: number): string {
   return `COUNCIL-${date.toISOString().slice(0, 10)}-${String(seq).padStart(3, "0")}`;
 }
 
-export function buildCouncilPrompt(input: { question: string; link: string | null; goal: string; masterContext: string | null }): string {
+export function buildCouncilPrompt(input: { question: string; link: string | null; goal: string; masterContext: string | null; repo?: string | null; repoContext?: string | null; memory?: string | null }): string {
   return [
     input.masterContext ? `## Context\n${input.masterContext.trim()}` : null,
+    input.memory ?? null,
+    input.repoContext ?? (input.repo ? `## Repository\nhttps://github.com/${input.repo}` : null),
     `## Goal\n${input.goal}`,
     `## Question\n${input.question.trim()}`,
     input.link ? `## Source link\n${input.link}` : null,
@@ -222,7 +237,12 @@ export const CreateSessionSchema = z.object({
   link: url.nullable().optional(),
   goal: z.enum(GOALS).default("Research"),
   master_context_id: z.string().uuid().nullable().optional(),
+  repo: z.string().trim().max(200).nullable().optional(),
+  tier: z.enum(TIERS).default("standard"),
 });
+
+export const OutcomeSchema = z.object({ session_id: z.string().uuid(), outcome: z.enum(["worked", "failed"]).nullable() });
+export const DispatchSchema = z.object({ session_id: z.string().uuid() });
 
 export const AddCardSchema = z.object({
   session_id: z.string().uuid(),

@@ -1,5 +1,8 @@
 import { getCtx, handle, HttpError, ok, parseBody } from "@/lib/api";
-import { AUTO_MAX_TOKENS, AutoSchema, buildCouncilPrompt, buildSynthPrompt, MODELS, parseModelOutput, parseSynth, SEAT_API_MODELS, SYNTH_MODEL } from "@/lib/council";
+import { AUTO_MAX_TOKENS, AutoSchema, buildCouncilPrompt, buildSynthPrompt, MODELS, parseModelOutput, parseSynth, seatModel, SYNTH_MODEL, SYNTH_MODEL_MAX } from "@/lib/council";
+import { fetchRepoSnapshot } from "@/lib/github";
+import { memoryBlock, relatedDecisions } from "@/lib/graph";
+import { formatRepoContext } from "@/lib/repo";
 import { callOpenRouter, errorText } from "@/lib/openrouter";
 import { redactForFreeTier } from "@/lib/redact";
 import { assertOpen, loadSession } from "@/lib/server";
@@ -19,9 +22,22 @@ export const POST = handle(async (req: Request) => {
   assertOpen(session);
 
   const mc = session.master_context_id ? await db.get("vault_items", session.master_context_id) : null;
-  const redaction = redactForFreeTier(buildCouncilPrompt({ question: session.question, link: session.link, goal: session.goal, masterContext: mc?.content ?? null }));
+  const tier = session.tier ?? "standard";
+  // Knowledge graph recall: related past decisions (with outcomes) go into the prompt.
+  const [edges, sessions] = await Promise.all([db.list("kg_edges"), db.list("council_sessions")]);
+  const memory = memoryBlock(relatedDecisions({ question: session.question, repo: session.repo }, edges, sessions.filter((x) => x.id !== session.id)));
+  let repoContext: string | null = null;
+  let repoError: string | undefined;
+  if (session.repo) {
+    try {
+      repoContext = formatRepoContext(await fetchRepoSnapshot(session.repo));
+    } catch (e) {
+      repoError = errorText(e);
+    }
+  }
+  const redaction = redactForFreeTier(buildCouncilPrompt({ question: session.question, link: session.link, goal: session.goal, masterContext: mc?.content ?? null, repo: session.repo, repoContext, memory }));
   const seats = [...new Set(body.seats)];
-  const settled = await Promise.allSettled(seats.map((s) => callOpenRouter(key, SEAT_API_MODELS[s], redaction.text, AUTO_MAX_TOKENS)));
+  const settled = await Promise.allSettled(seats.map((s) => callOpenRouter(key, seatModel(s, tier), redaction.text, AUTO_MAX_TOKENS)));
 
   let cost = 0;
   const results: Array<{ seat: string; ok: boolean; error?: string }> = [];
@@ -54,7 +70,7 @@ export const POST = handle(async (req: Request) => {
   if (cards.length >= 2) {
     try {
       const prompt = redactForFreeTier(buildSynthPrompt(session.question, cards)).text;
-      const r = await callOpenRouter(key, SYNTH_MODEL, prompt, 2000);
+      const r = await callOpenRouter(key, tier === "max" ? SYNTH_MODEL_MAX : SYNTH_MODEL, prompt, 2000);
       cost += r.cost;
       const parsed = parseSynth(r.text, cards.map((c) => c.id));
       if (!parsed) throw new Error("Synthesizer reply was not valid JSON");
@@ -63,7 +79,7 @@ export const POST = handle(async (req: Request) => {
         const card = cards.find((c) => c.id === v.card_id);
         if (!card || card.vote) continue; // never overwrite a human vote
         await db.update("council_cards", card.id, { vote: v.vote, dissent_reason: v.reason, updated_at: new Date().toISOString() });
-        await audit("council.vote", { session_id: session.id, card_id: card.id, model: card.model, from: null, to: v.vote, reason: v.reason || undefined, auto: true, by: SYNTH_MODEL });
+        await audit("council.vote", { session_id: session.id, card_id: card.id, model: card.model, from: null, to: v.vote, reason: v.reason || undefined, auto: true, by: tier === "max" ? SYNTH_MODEL_MAX : SYNTH_MODEL });
         applied++;
       }
       await db.update("council_sessions", session.id, { draft_final: parsed.final });
@@ -74,6 +90,6 @@ export const POST = handle(async (req: Request) => {
   }
 
   const cost_usd = Math.round(cost * 10000) / 10000;
-  await audit("council.auto", { session_id: session.id, seats, models: seats.map((s) => SEAT_API_MODELS[s]), ok: results.filter((r) => r.ok).length, synth: synth.ok, cost_usd, redacted: redaction.count });
-  return ok({ results, synth, cost_usd, redaction: { count: redaction.count } });
+  await audit("council.auto", { session_id: session.id, seats, tier, models: seats.map((s) => seatModel(s, tier)), repo: session.repo ?? undefined, repo_error: repoError, memory: Boolean(memory), ok: results.filter((r) => r.ok).length, synth: synth.ok, cost_usd, redacted: redaction.count });
+  return ok({ results, synth, cost_usd, tier, memory: Boolean(memory), repo: session.repo ? { ok: Boolean(repoContext), error: repoError } : null, redaction: { count: redaction.count } });
 });

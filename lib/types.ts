@@ -73,6 +73,14 @@ export interface CouncilSession {
   final_answer: FinalAnswer | null;
   /** Auto mode: the synthesizer's draft. Pre-fills the Final Answer editor; never final until the human finalizes. */
   draft_final?: FinalAnswer | null;
+  /** Target GitHub repo "owner/name" for repo-aware councils and the agent. */
+  repo?: string | null;
+  /** standard = everyday API models; max = flagship models (~10× cost). */
+  tier?: "standard" | "max";
+  /** RSI: set by you after the fact; scores the seats that voted. */
+  outcome?: "worked" | "failed" | null;
+  /** Last agent dispatch for this decision. */
+  agent_run?: { status: "dispatched"; at: string; url: string } | null;
   dissent_log: string;
   created_at: string;
   finalized_at: string | null;
@@ -266,6 +274,18 @@ export interface Tables {
   images: ImageRequest;
   publish_queue: QueueItem;
   audit_logs: AuditLog;
+  kg_edges: KgEdge;
+}
+
+export interface KgEdge {
+  id: string;
+  src_kind: string;
+  src: string;
+  rel: string;
+  dst_kind: string;
+  dst: string;
+  session_id: string;
+  created_at: string;
 }
 
 export type TableName = keyof Tables;
