@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" role="img" aria-label="KAI — Council Mesh">
+  <defs>
+    <linearGradient id="g" x1="34" y1="0" x2="74" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7C5CFF"/><stop offset="1" stop-color="#00D4FF"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round">
+    <path d="M34 50 L74 22 M34 50 L74 78" stroke="url(#g)" stroke-width="6.5" fill="none"/>
+    <rect x="28.5" y="18" width="11" height="64" rx="5.5" fill="#FFFFFF"/>
+    <g stroke="#0A0A0B" stroke-width="2.2">
+      <circle cx="34" cy="18" r="9" fill="#7C5CFF"/>
+      <circle cx="34" cy="82" r="9" fill="#5E85FF"/>
+      <circle cx="74" cy="22" r="9" fill="#1FB5FF"/>
+      <circle cx="74" cy="78" r="9" fill="#00D4FF"/>
+    </g>
+    <circle cx="34" cy="50" r="5" fill="#3E98FF"/>
+  </g>
+  <text x="104" y="66" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="46" font-weight="800" letter-spacing="2" fill="#FFFFFF">KAI</text>
+  <text x="208" y="64" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="500" fill="#A1A1AA">COUNCIL MESH</text>
+</svg>

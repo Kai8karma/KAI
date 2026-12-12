@@ -1,0 +1,24 @@
+# Optional weekly backup: Supabase → Neon (both free tiers).
+# Set SUPABASE_DB_URL and NEON_DATABASE_URL repo secrets to enable. Skips cleanly if unset.
+name: Backup
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Postgres client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Dump public schema and restore into Neon
+        env:
+          SRC: ${{ secrets.SUPABASE_DB_URL }}
+          DST: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          if [ -z "$SRC" ] || [ -z "$DST" ]; then echo "Backup secrets not set — skipping"; exit 0; fi
+          pg_dump "$SRC" --schema=public --no-owner --no-privileges --clean --if-exists -f dump.sql
+          psql "$DST" -v ON_ERROR_STOP=1 -q -f dump.sql

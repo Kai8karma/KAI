@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.env
+.env.*
+!.env.example
+.data
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.open-next
+.wrangler
+.dev.vars
+
+# Private spec pack (personal details, affiliate links) — never published
+docs/spec/

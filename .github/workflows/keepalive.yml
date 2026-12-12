@@ -1,0 +1,22 @@
+# Supabase free projects pause after 7 days idle. Ping every 6 days.
+# Set repo secrets APP_URL (e.g. https://kai.example.com) and CRON_SECRET.
+# Alternative: Upstash QStash schedule "0 9 */6 * *" hitting the same URL with the same header.
+name: Keepalive
+on:
+  schedule:
+    - cron: "0 9 */6 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then echo "APP_URL/CRON_SECRET not set — skipping"; exit 0; fi
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/keepalive"
