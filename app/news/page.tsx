@@ -181,7 +181,7 @@ function NewsCard({ item: i, source, canDigest }: { item: NewsItem; source: stri
         </div>
       )}
       <div className="mt-auto grid grid-cols-2 gap-2 pt-1">
-        <Button tone="ghost" disabled={busy !== null || !canDigest || Boolean(d)} onClick={() => void digest()} title={canDigest ? "" : "Needs OPENROUTER_API_KEY"}>
+        <Button tone="ghost" disabled={busy !== null || !canDigest || Boolean(d)} onClick={() => void digest()} title={canDigest ? "" : "Needs a model: OPENROUTER_API_KEY, a free provider key, or Workers AI"}>
           {busy === "digest" ? "Reading…" : d ? "Take ready" : "Can I ship it?"}
         </Button>
         <Button tone="ghost" disabled={busy !== null} onClick={() => void council()}>

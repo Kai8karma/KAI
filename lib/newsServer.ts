@@ -2,7 +2,8 @@ import "server-only";
 import type { Db } from "./db";
 import { SEAT_API_MODELS } from "./council";
 import { buildDigestPrompt, canonicalUrl, classifyTopics, dedupe, NEWS_SOURCES, parseDigest, parseSource, rank, type ParsedNews } from "./news";
-import { callOpenRouter, errorText } from "./openrouter";
+import { errorText } from "./openrouter";
+import { llmAvailable, llmChat } from "./llm";
 import type { NewsItem } from "./types";
 
 const UA = { "User-Agent": "kai-council-mesh/0.2 (+https://github.com/Kai8karma/KAI)" };
@@ -17,12 +18,10 @@ async function fetchSource(s: (typeof NEWS_SOURCES)[number]): Promise<ParsedNews
 }
 
 export async function digestItem(db: Db, item: NewsItem): Promise<NewsItem> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) throw new Error("No OPENROUTER_API_KEY: digests are off.");
-  const r = await callOpenRouter(key, DIGEST_MODEL, buildDigestPrompt(item), 1200);
+  const r = await llmChat({ prompt: buildDigestPrompt(item), maxTokens: 1200, openrouterModel: DIGEST_MODEL });
   const d = parseDigest(r.text);
   if (!d) throw new Error("Digest was not valid JSON");
-  return db.update("news_items", item.id, { digest: { ...d, model: DIGEST_MODEL } });
+  return db.update("news_items", item.id, { digest: { ...d, model: r.fallback ? r.label : DIGEST_MODEL } });
 }
 
 /**
@@ -44,14 +43,14 @@ export async function refreshNews(db: Db, digests = 5) {
   const pruned = old.length;
   const digested: string[] = [];
   const digestErrors: string[] = [];
-  if (process.env.OPENROUTER_API_KEY) {
+  if ((await llmAvailable()).any) {
     for (const item of rank(added.filter((i) => i.kind !== "news")).slice(0, digests)) {
       try {
         await digestItem(db, item);
         digested.push(item.title);
       } catch (e) {
         digestErrors.push(`${item.title.slice(0, 40)}: ${errorText(e)}`);
-        if (/credits|rate limit/i.test(errorText(e))) break;
+        if (/credits|rate limit|No model answered/i.test(errorText(e))) break;
       }
     }
   }

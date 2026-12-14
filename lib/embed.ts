@@ -4,11 +4,12 @@ import "server-only";
 // Off outside Cloudflare (demo, Vercel): callers fall back to keyword recall.
 export const EMBED_MODEL = "@cf/baai/bge-m3";
 
-interface AiBinding {
-  run(model: string, input: { text: string[] }): Promise<{ data?: number[][] }>;
+export interface AiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
-async function ai(): Promise<AiBinding | null> {
+/** The Workers AI binding on Cloudflare deploys; null in demo/Vercel. */
+export async function ai(): Promise<AiBinding | null> {
   try {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const env = (await getCloudflareContext({ async: true })).env as { AI?: AiBinding };
@@ -24,7 +25,7 @@ export async function embed(texts: string[]): Promise<number[][] | null> {
   const binding = await ai();
   if (!binding) return null;
   try {
-    const r = await binding.run(EMBED_MODEL, { text: texts.map((t) => t.slice(0, 4000)) });
+    const r = (await binding.run(EMBED_MODEL, { text: texts.map((t) => t.slice(0, 4000)) })) as { data?: number[][] };
     return r.data && r.data.length === texts.length ? r.data : null;
   } catch {
     return null;

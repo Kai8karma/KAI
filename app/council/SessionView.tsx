@@ -377,8 +377,8 @@ function ManualWrap({ auto, label, children }: { auto: boolean; label: string; c
 }
 
 type AutoResult = {
-  results: Array<{ seat: string; ok: boolean; error?: string }>;
-  synth: { ok: boolean; error?: string; votes?: number };
+  results: Array<{ seat: string; ok: boolean; error?: string; served_by?: string; fallback?: boolean }>;
+  synth: { ok: boolean; error?: string; votes?: number; served_by?: string };
   cost_usd: number;
   memory: boolean;
   semantic: boolean;
@@ -389,8 +389,9 @@ type AutoResult = {
 type AutoEvent =
   | { type: "context"; tools: AutoResult["tools"]; memory: boolean; semantic: boolean; repo: AutoResult["repo"]; redacted: number }
   | { type: "seat_start"; seat: SeatId; model: string }
+  | { type: "seat_attempt"; seat: SeatId; label: string }
   | { type: "delta"; seat: SeatId; text: string }
-  | { type: "seat_done"; seat: SeatId; ok: boolean; error?: string }
+  | { type: "seat_done"; seat: SeatId; ok: boolean; error?: string; served_by?: string; fallback?: boolean }
   | { type: "synth_start"; model: string }
   | ({ type: "done" } & AutoResult)
   | { type: "error"; error: string };
@@ -449,6 +450,8 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
           setCtx(e);
           setPhase("seats");
         } else if (e.type === "seat_start") setLive((l) => ({ ...l, [e.seat]: { model: e.model, text: "", status: "streaming" } }));
+        else if (e.type === "seat_attempt") // a new provider is trying: clear text from the one that failed
+          setLive((l) => ({ ...l, [e.seat]: { ...(l[e.seat] as Live), text: "", model: e.label.startsWith("OpenRouter") ? (l[e.seat]?.model ?? e.label) : `via ${e.label}` } }));
         else if (e.type === "delta") setLive((l) => ({ ...l, [e.seat]: { ...(l[e.seat] as Live), text: (l[e.seat]?.text ?? "") + e.text } }));
         else if (e.type === "seat_done") {
           setLive((l) => ({ ...l, [e.seat]: { ...(l[e.seat] as Live), status: e.ok ? "done" : "error", error: e.error } }));
@@ -480,7 +483,7 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
       <Card className="space-y-1 border-partial/40">
         <p className="text-sm font-semibold">Auto mode is off</p>
         <p className="text-xs text-muted">
-          With one OpenRouter key on the server, every seat answers by itself and a draft final answer is written for you. Until then, paste answers manually below.
+          With an OpenRouter key, a free provider key (Groq, Cerebras, Gemini, …) or Workers AI on Cloudflare, every seat answers by itself and a draft final answer is written for you. Until then, paste answers manually below.
         </p>
       </Card>
     );
@@ -512,7 +515,7 @@ function AutoPanel({ sessionId, tier, enabled, suggested, cards, onDone }: { ses
         <ul className="space-y-0.5 text-xs">
           {res.results.map((r) => (
             <li key={r.seat} className={r.ok ? "text-fg" : "text-dissent"}>
-              {r.ok ? "✓" : "✕"} {labelOf(r.seat as SeatId)} <span className="font-mono text-muted">{seatModel(r.seat as SeatId, tier)}</span>
+              {r.ok ? "✓" : "✕"} {labelOf(r.seat as SeatId)} <span className="font-mono text-muted">{r.fallback ? `via ${r.served_by} (free fallback)` : seatModel(r.seat as SeatId, tier)}</span>
               {r.error ? ` — ${r.error}` : ""}
             </li>
           ))}
