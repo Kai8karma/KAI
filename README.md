@@ -46,7 +46,7 @@ Real use: create a free Supabase project, run [`supabase-schema.sql`](supabase-s
 ## The six tabs
 | Tab | What it does |
 |---|---|
-| **Council** | Question + optional link + goal. The ask router picks the seats. **Auto mode** (default when `OPENROUTER_API_KEY` is set): ask once → every seat answers server-side on its API model → a synthesizer drafts the Final Answer and suggests votes → you review and finalize. Typical cost a few cents per council, shown on screen and in the audit log. Manual paste stays as a fallback (and the only path without a key). Each card: editable answer, confidence slider, source chips, vote chips. Suggest final from majority Agree → Final Answer (Title / Summary / Risks / Next steps / Sources) → Save to Vault · Save as Brief · Generate Images · Publish to Queue. |
+| **Council** | Question + optional link + goal. The ask router picks the seats. **Auto mode** (on whenever any model is reachable: OpenRouter, a free provider key, or Workers AI): ask once → every seat answers server-side on its API model → a synthesizer drafts the Final Answer and suggests votes → you review and finalize. Typical cost a few cents per council, shown on screen and in the audit log. Manual paste stays as a fallback (and the only path without a key). Each card: editable answer, confidence slider, source chips, vote chips. Suggest final from majority Agree → Final Answer (Title / Summary / Risks / Next steps / Sources) → Save to Vault · Save as Brief · Generate Images · Publish to Queue. |
 | **Superagent** | Attach a GitHub repo and pick Standard or Max models. Seats read the repo; finalized decisions go into a knowledge graph and are recalled in later councils; you mark outcomes and seats get scored (RSI); a finalized plan can be sent to the repo's agent workflow, which opens a **draft PR** you merge. See [docs/AGENT.md](docs/AGENT.md). |
 | **News** | AI, models & weights, papers, quantum and chips from 11 free official sources (arXiv, Hugging Face papers + trending models, OpenAI, DeepMind, Google Research, NVIDIA, MIT, Quantum Computing Report, HN). Refreshes when opened if older than 6h. Papers and models get a free-model “can I ship it?” take (ready / soon / research, how to use, code sketch); any item → Ask Council. |
 | **Mesh** | Subscriptions table (name, plan, model, cost + any currency, status, last used, value score, duplicate of, capabilities). Plan is free-form (Free / Go / Plus / Pro / Business / Enterprise / anything). Seeded example: Claude Pro $20 + Google AI Pro $19.99 + ChatGPT Go ₹399 + OpenRouter $0 + Meta AI $0 = **$39.99 + ₹399** — totals are summed per currency, never converted. Duplicate detector, ROI, CSV export, "client pays for their stack" toggle, $200 AI budget (USD). |
@@ -73,8 +73,24 @@ Real use: create a free Supabase project, run [`supabase-schema.sql`](supabase-s
 | DB + auth | Supabase (magic link, RLS on every table) | `supabase-schema.sql` |
 | Keepalive | GitHub Actions or Upstash QStash, every 6 days | `.github/workflows/keepalive.yml`, `/api/cron/keepalive` |
 | Backup | Neon | `.github/workflows/backup.yml` (skips if unset) |
-| AI (auto mode) | One OpenRouter key; paid seats cost cents, the free seat $0; output capped at 1,200 tokens per call | seat→model map `SEAT_API_MODELS` in `lib/council.ts` |
+| AI (auto mode) | OpenRouter first (paid seats cost cents, free seats $0), then every free provider you add a key for, then keyless Workers AI | seat→model map `SEAT_API_MODELS` in `lib/council.ts`; fallback chain in `lib/providers.ts` + `lib/llm.ts` |
 | Analytics / errors / email | PostHog / Sentry / Resend | stubs with TODOs in `lib/telemetry.ts` |
+
+## Free model fallbacks
+When OpenRouter is out of credits, rate-limited, down or slow, each seat, the draft and news digests drop to the next free provider in this order. A fallback answer is saved and shown under its real provider and model (for example `via Workers AI · openai/gpt-oss-120b (free fallback)`), never as the paid seat, and costs $0. Every attempt that failed is listed in the result and in the audit log.
+
+| Order | Provider | Secret (`npx wrangler secret put …`) | Get a free key | Optional model override |
+|---|---|---|---|---|
+| 1 | Groq | `GROQ_API_KEY` | console.groq.com/keys | `GROQ_MODEL` |
+| 2 | Cerebras | `CEREBRAS_API_KEY` | cloud.cerebras.ai | `CEREBRAS_MODEL` |
+| 3 | Google AI Studio (Gemini) | `GEMINI_API_KEY` | aistudio.google.com/apikey | `GEMINI_MODEL` |
+| 4 | SambaNova | `SAMBANOVA_API_KEY` | cloud.sambanova.ai | `SAMBANOVA_MODEL` |
+| 5 | Hugging Face router | `HF_TOKEN` | huggingface.co/settings/tokens | `HF_MODEL` |
+| 6 | NVIDIA NIM | `NVIDIA_API_KEY` | build.nvidia.com | `NVIDIA_MODEL` |
+| 7 | Mistral | `MISTRAL_API_KEY` | console.mistral.ai/api-keys | `MISTRAL_MODEL` |
+| 8 | Cloudflare Workers AI | none: the `AI` binding in `wrangler.jsonc` | built in (free daily allowance) | per-seat map `WORKERS_AI_SEAT` |
+
+Providers without a fixed model list (Groq, Cerebras, Gemini, Mistral) pick a chat model from their live `/models` list. Free hosts get 30 seconds before the next one is tried. Prompts are redacted before any provider sees them. Free tiers may log or train on prompts: put nothing private in a council you would not post.
 
 ## Mobile
 390px-first, 44px touch targets, no horizontal scroll, bottom tab bar with purple underline. Install from the browser menu. The service worker (production only) caches the app shell; Vault and Council GETs are cached in IndexedDB and served read-only when offline. Council drafts save to IndexedDB as you type; a question asked offline is queued and sent when you reconnect.

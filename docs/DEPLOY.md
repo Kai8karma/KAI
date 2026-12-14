@@ -11,7 +11,9 @@
 cp .env.example .env.local   # fill the two NEXT_PUBLIC_ vars (needed at build time)
 npx wrangler login
 npm run cf:deploy
-npx wrangler secret put OPENROUTER_API_KEY   # optional, API mode
+npx wrangler secret put OPENROUTER_API_KEY   # optional: paid + free seats
+npx wrangler secret put GROQ_API_KEY         # optional free fallbacks (see README "Free model fallbacks"): also CEREBRAS_API_KEY, GEMINI_API_KEY, SAMBANOVA_API_KEY, HF_TOKEN, NVIDIA_API_KEY, MISTRAL_API_KEY
+# Workers AI needs no key: auto mode works on Cloudflare with no secrets at all.
 npx wrangler secret put CRON_SECRET
 npx wrangler secret put ALLOWED_EMAIL        # optional single-user lock
 ```
